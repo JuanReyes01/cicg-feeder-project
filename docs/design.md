@@ -15,10 +15,11 @@ rather than read: the [node ↔ station protocol](protocol/messages.md) and the
 
 Each feeder is an isolated logger. It runs the WinterLab-Berlin
 [Outdoor_RFID_Logger](https://github.com/WinterLab-Berlin/Outdoor_RFID_Logger) firmware on an
-Adafruit Feather M0 Adalogger: it reads an external RFID reader module over UART (19200 8E1, Modbus
-RTU), timestamps readings with GPS time and writes them to an SD card that somebody walks out to
-collect. The analysis pipeline that consumes those CSVs is `feeder-analysis`, and it is proven
-against the legacy pipeline by a parity gate.
+Adafruit Feather M0 carrying an **Adalogger FeatherWing** (microSD + PCF8523 RTC) and an Ultimate
+GPS: it reads an external RFID reader module over UART (19200 8E1, Modbus RTU), timestamps readings
+with GPS time and writes them to the SD card, which somebody walks out to collect. The analysis
+pipeline that consumes those CSVs is `feeder-analysis`, proven against the legacy pipeline by a
+parity gate.
 
 Traps are separate boxes. A trap is an ESP32 with a servo and two buttons: a person arms it by hand
 and fires it by hand, standing at the feeder.
@@ -28,17 +29,28 @@ and fires it by hand, standing at the feeder.
 A trap fires on its own when a target animal is read, and a person finds out without walking to the
 feeder.
 
-**The loggers are left alone for now.** A trap-equipped feeder keeps its Feather, its reader and its SD
-card exactly as they are, and gains a second board — an ESP32 — that listens to the same reader,
-drives the servo and carries the radio. Feeders without a trap need no change at all. This is a choice made for speed, not a rule: see ruling 1 for what it costs and when to revisit it.
+**The node becomes a single board.** An ESP32 takes over everything the Feather did — reading the
+RFID module, timestamping, writing the SD card — and adds what is new: the target-tag list, the
+servo and the radio. The **Adalogger FeatherWing is reused as is**: it carries no microcontroller,
+only a microSD socket on SPI and a PCF8523 RTC on I²C, so it wires straight to the ESP32.
 
-That split is the central decision of this design, and section 3 explains why.
+What leaves the node:
+
+| Part | Why it goes | What replaces it |
+|------|-------------|------------------|
+| Feather M0 | A second MCU to power, house and maintain | The ESP32 does its work |
+| Ultimate GPS | Only there to discipline the clock offline | NTP over Wi-Fi, `TIME_SYNC` from the station, and the FeatherWing's RTC in between |
+| Feather's LiPo charger | Cells are charged off the node today | Nothing for now; a TP4056 or a board with onboard charging when solar arrives |
+
+**What this costs, stated plainly:** the scientific record now rides on firmware we are writing.
+That is the real price of consolidating, and section 4 sequences the work so it is paid before any
+Feather is removed from a feeder.
 
 ### 1.3 Site
 
 The study site is in Fusagasugá, Colombia. There is Wi-Fi coverage in the feeder area, but the
-client wants to place traps beyond its reach. Every node runs on battery; solar panels are planned
-for a later iteration.
+client wants to place traps beyond its reach. Every node runs on battery, charged off-site; solar
+panels are planned for a later iteration.
 
 ---
 
@@ -53,6 +65,10 @@ for a later iteration.
 | R5 | The system must report which traps are currently armed. |
 | R6 | The network must support at least 10 traps. |
 | R7 | Monitoring runs 24 hours a day: no node sleeps. Sleep is a network-wide policy — either every node sleeps or none does, never a mix. The policy must become configurable in a later iteration. |
+| R8 | The node must keep producing the scientific record the analysis pipeline already ingests, in the same CSV layout. |
+
+R8 is not a client request. It is inherited: the moment the Feather leaves the feeder, this firmware
+owns the data that years of study depend on.
 
 ### 2.1 What each requirement implies
 
@@ -60,7 +76,7 @@ for a later iteration.
   throughput per hop and needs a powered relay at every hop. A sub-GHz link (LoRa, 915 MHz for this
   region) reaches kilometres in a single hop and is the cheaper answer to distance.
 - **R2** is a downlink, operator to trap. Arming is not time critical: minutes of latency are
-  acceptable. The *firing* decision is a different thing entirely — see ruling 2.
+  acceptable. The *firing* decision is a different thing entirely — see ruling 1.
 - **R3** is versioned configuration state per trap. A trap reports which version of the target-tag
   list it is running, so an operator can tell a delivered edit from a pending one.
 - **R4** is the only latency-critical uplink in the system. An animal held in a trap is an animal
@@ -70,116 +86,95 @@ for a later iteration.
   Meshtastic scales past 40 nodes before it throttles broadcast intervals.
 - **R7** removes the night sleep window the original firmware uses (`NIGHT_START_HR` in `defs.h`)
   and goes further: nodes stay awake permanently. Radio latency stops being a design problem in both
-  directions, and **battery life becomes the binding constraint of the whole system**.
+  directions.
+- **R8** means the CSV format is a contract, not an implementation detail: line shapes, file naming
+  and folder layout all come from `feeder-analysis`'s ingest spec, and the parity gate is the
+  acceptance test.
 
-### 2.2 Power constraints
+### 2.2 Power
 
-**Three independent supplies, one ground.** Ruling 1 applies to power as much as to firmware: what
-is proven must not be endangered by what is new.
+Autonomy is explicitly **not** a goal for this iteration. Cells are charged off the node and swapped;
+solar comes later. The numbers below are recorded so they are ready when it matters, not to drive
+decisions now.
 
-| Domain | Powers | Supply | Status |
-|--------|--------|--------|--------|
-| Logging | Feather M0, RFID reader, GPS, SD | Its own LiPo, through the existing chain | Works today, left as it is |
-| Trapping and network | ESP32 and its radio | Its own LiPo + buck-boost to 3.3 V | To build |
-| Release | Servo | 4×AA pack | Works today |
+**Two supplies, one ground.**
 
-Grounds are tied together, because the PWM line between the ESP32 and the servo is a signal and a
-signal needs a reference. Nothing else crosses between the domains.
+| Domain | Powers | Supply |
+|--------|--------|--------|
+| Node | ESP32, RFID reader, SD, RTC, radio | 1S LiPo + boost to 5 V for the reader |
+| Release | Servo | 4×AA pack, already working |
 
-The ESP32 does **not** hang off the Feather's 3.3 V rail. It peaks at hundreds of milliamps when its
-radio transmits, and a brownout there would take down the logger — exactly the failure ruling 1
-exists to prevent.
+The servo keeps its own pack on purpose: it pulls hundreds of milliamps the instant it moves, and
+that must not sag the rail the node runs on at the exact moment a trap fires. Grounds are tied
+together, because the PWM line is a signal and a signal needs a reference.
 
-**The ESP32's cell.** A single 8870129 LiPo pouch, 3.7 V nominal, sold as 10,000 mAh. Treat that
-rating as unproven: the code means 8.8 × 70 × 129 mm, which is 79.4 cm³. 10 Ah at 3.7 V is 37 Wh, or
+**The cell.** A single 8870129 LiPo pouch, 3.7 V nominal, sold as 10,000 mAh. Treat that rating as
+unproven: the code means 8.8 × 70 × 129 mm, which is 79.4 cm³. 10 Ah at 3.7 V is 37 Wh, or
 **466 Wh/L**, well above what a LiPo pouch delivers (250-300 Wh/L is typical). The honest planning
-figure is **20-24 Wh, i.e. 5,400-6,400 mAh**, pending a discharge test. 1S is fixed: the packs were
-already bought.
+figure is **20-24 Wh**, pending a discharge test. 1S is fixed: the packs were already bought.
 
-**Its rail is regulated down, never boosted up.** A buck-boost from the cell to 3.3 V runs ~90% and
-uses the cell all the way to 3.0 V. Going up to 5 V and back down through the board's AMS1117 costs
-~59%, and that regulator cannot work from a LiPo anyway: it needs roughly 4.4 V in. Feed the board's
-3V3 pin from the buck-boost and bypass its regulator. A board with onboard LiPo management (Heltec,
-T-Beam) does this for you and adds a charger.
+**Rails.** The reader needs 5 V, so it gets a boost straight from the cell. The ESP32 needs 3.3 V,
+so its rail is regulated **down** and never routed through 5 V: a buck-boost from the cell is ~90%,
+while boosting to 5 V and dropping through the board's AMS1117 is ~59%, and that regulator cannot
+work from a LiPo anyway. Details and part choices are in [wiring](hardware/wiring.md#power).
 
-**The draw.** Under R7 nothing sleeps, so consumption is continuous:
+**Order of magnitude, for later:** an ESP32 on Wi-Fi draws ~80-100 mA continuously, on LoRa ~40-50,
+and the reader is somewhere under 400 mA — bounded by the 0.4 A converter that carries it today,
+still unmeasured. LoRa roughly doubles the runtime of the same pack, which is worth remembering when
+autonomy does become a goal.
 
-| Load on the new cell | Estimate |
-|------|----------|
-| ESP32 associated to Wi-Fi, listening | ~80-100 mA → ~8 Wh/day → **2-3 days** |
-| ESP32 with LoRa in continuous receive | ~40-50 mA → ~4 Wh/day → **5-6 days** |
-
-**LoRa roughly doubles the runtime** versus Wi-Fi, which makes it the better transport even for a
-trap that has the access point in range. Transmitting is not the problem — a LoRa packet is ~120 mA
-for ~100 ms. Staying awake is.
-
-The reader is no longer in this budget: it is the logger's load, on the logger's cell, as it already
-is in the field. That existing chain is inefficient — cell → linear regulator → **PTM2-3-S5-S**
-boost is about 63% end to end, and the PTM2's 0.4 A ceiling bounds the reader's draw from above —
-but improving it means touching a working logger, which this iteration does not do. It is recorded
-in [wiring](hardware/wiring.md#power) as a later optimisation.
-
-**If runtime has to grow without changing the battery**, cells go in **parallel**: same voltage,
-more capacity, and the packs are already on hand. Series needs a balancing BMS and turns a simple
-node into a battery-management problem.
-
-### 2.3 Bandwidth constraint
+### 2.3 Bandwidth
 
 The existing corpus holds 8,225,579 readings in 1,326 files: about **6,200 readings per unit per
 day**, ~74 KB raw. At Meshtastic's Long Fast preset (1.07 kbps theoretical) that is ~9 minutes of
 airtime per unit per day before headers, hops or retransmissions. With ten units sharing one
-channel, **raw readings do not fit over LoRa**. Visits do, and that is what ruling 3 is about.
+channel, **raw readings never go over the radio**. Events do, and comfortably — see ruling 2.
 
 ### 2.4 Open questions
 
-| # | Question | Why it blocks |
-|---|----------|---------------|
-| 1 | What battery capacity does each node carry, and how many days are expected between service visits? | Under R7 nothing sleeps. The estimate gives days, not weeks; if that does not match the expectation, R7 or the power source has to change. |
-| 2 | Is there a location with permanent power for the gateway, near the access point or mains? | The gateway listens continuously and is the one node that should not be on battery. |
-| 3 | How fast must a capture alert reach a person? Seconds, minutes, or within an hour? | Sets how hard the retry path has to work, and what happens when the gateway is unreachable. |
-| 4 | What does the RFID reader module draw, and what model is it? | No longer blocking: the reader sits on the logger's cell, and the PTM2 it runs through bounds it below 0.4 A. It still decides how long a trap-equipped feeder lasts overall, and the module is still unidentified. |
-| 8 | Does the tap disturb the logger? | Expected not to — an RX pin observes without loading the line — but it is the one assumption this design rests on, and P0 must prove it. |
-| 5 | Who receives the capture alert, and on what device? | Decides whether the station needs a server, a phone app or SMS/LTE. |
-| 6 | Does a trap fire on any tag in a shared list, or does each trap have its own? | Affects the configuration model in R3 and whether `SET_TARGETS` is ever broadcast. |
-| 7 | Can a fired trap be re-armed remotely, or does it always need a person on site? | Affects the state machine and the servo mechanism. |
+| # | Question | Why it matters |
+|---|----------|----------------|
+| 1 | What holds a trap armed — the servo or a mechanical latch? | Today the servo holds against its stop, drawing stall current for as long as the trap is armed. It has to become mechanical before a trap goes outside. |
+| 2 | What is the reader's range on the coil, in centimetres? | It decides whether the trap fires while the animal is in position or after it has left. The whole system's hit rate depends on it. |
+| 3 | Is there a location with permanent power for the station? | The station listens continuously and is the one device that should not be on battery. |
+| 4 | Does a trap fire on any tag in a shared list, or does each trap have its own? | Decides whether `SET_TARGETS` is ever broadcast. |
+| 5 | Can a fired trap be re-armed remotely, or does it always need a person? | Affects the state machine and the mechanism. |
+| 6 | How fast must a capture alert reach a person, and on what device? | Sets how hard the retry path works and whether the station needs SMS or LTE. |
+| 7 | What does the RFID reader module draw, and what model is it? | Still unidentified. Now on the node's own cell, so it matters again for autonomy. |
 
 ---
 
 ## 3. Architecture
 
-### 3.1 Shape of the system
+### 3.1 The node
 
-A trap-equipped feeder holds two boards that never talk to each other. They share one thing: the
-serial line coming out of the RFID reader.
+One board does everything at the feeder.
 
 ```mermaid
 flowchart LR
     RDR["RFID reader module<br/>emits a frame per tag read"]
-    FM0["Feather M0<br/>logs to SD, GPS time<br/><b>unchanged</b>"]
-    SD[("SD card<br/>scientific record")]
-    ESP["ESP32<br/>target list · servo · radio"]
+    ESP["ESP32"]
+    WING["Adalogger FeatherWing<br/>microSD + PCF8523 RTC"]
     SRV["Servo"]
     GW["Field station"]
 
-    RDR -->|"TXD"| FM0
-    RDR -->|"same TXD, passively tapped"| ESP
-    FM0 --> SD
-    ESP --> SRV
-    ESP -.->|"radio: events and commands"| GW
+    RDR -->|"UART 19200 8E1"| ESP
+    ESP <-->|"SPI + I²C"| WING
+    ESP -->|"PWM"| SRV
+    ESP <-.->|"radio"| GW
 ```
 
-The reader's TXD is a serial line, and a serial line can drive more than one listener: an RX pin
-observes without loading it. So the ESP32 sees **exactly the same tag frames, at the same instant**,
-without the Feather knowing it is there and without a single line of the logger's firmware changing.
+The FeatherWing is reused rather than replaced: it has no microcontroller of its own, just a microSD
+socket on SPI and an RTC on I²C, so it is a breakout like any other.
 
-At the network level that gives:
+At the network level:
 
 ```mermaid
 flowchart TB
     subgraph field["Field — battery powered"]
-        T1["Trap-equipped feeder<br/>Feather + reader + ESP32 + servo"]
-        T2["Trap-equipped feeder<br/>…up to 10"]
-        F1["Plain feeder<br/>Feather + reader only, unchanged"]
+        T1["Trap node"]
+        T2["Trap node<br/>…up to 10"]
+        F1["Plain feeder<br/>still a Feather logger, untouched"]
     end
 
     subgraph station["Field station — permanently powered"]
@@ -189,82 +184,82 @@ flowchart TB
     end
 
     OP(["Operator"])
-    AN["Analysis app<br/>desktop, off-site, later"]
+    AN["Analysis app<br/>desktop, off-site"]
 
-    T1 -.->|"radio"| GW
-    T2 -.->|"radio"| GW
+    T1 -.->|"radio: events"| GW
+    T2 -.->|"radio: events"| GW
     GW --> UI
     GW --> ST
     UI --> OP
+    T1 -->|"SD card, collected by hand"| AN
     F1 -->|"SD card, collected by hand"| AN
-    ST -->|"raw files"| AN
+    ST -->|"event exports"| AN
 ```
 
-Only trap-equipped feeders join the network. Every requirement R1-R6 is about traps; nothing asks
-for the plain feeders to be online, and making them online would mean rewriting a logger that
-already works.
+Only trap nodes join the network. Feeders without a trap keep their Feather loggers and are not part
+of this project: every requirement R1-R6 is about traps, and rebuilding loggers that already work
+buys nothing.
 
 ### 3.2 Responsibilities
 
 | Component | Owns | Does not own |
 |-----------|------|--------------|
-| Feather M0 logger | Reading tags, GPS time, writing the scientific record to its SD card | Anything about trapping or the network. It does not even know they exist. |
-| ESP32 trap node | Matching reads against its target list, firing the servo, the radio link, reporting state | The scientific record. It stores no readings and is never in the data path. |
+| Trap node | Reading tags, timestamping, the SD record, matching the target list, firing the servo, the radio link | Deciding *whether* it is armed — the station tells it, and it remembers |
 | Field station | Gateway to the nodes, operator UI, alert delivery, event storage, config distribution | Scientific analysis, and deciding when a trap fires |
 | Analysis app | Visits, presence, returns, exports, quality reporting | Anything real-time or device-facing |
 
-The two boards in one box are deliberately ignorant of each other. There is no inter-MCU protocol to
-design, debug or keep in lockstep — only a shared serial line that one of them happens to overhear.
-
 ### 3.3 Design rulings
 
-Treat these as decided unless the field says otherwise.
-
-1. **Leave the logger alone — because it is the shortest path, not because it is sacred.** The
-   Feather's firmware can be changed, and one day it may be worth changing. Today it is not: keeping
-   it means the trap works without re-proving RFID reading, GPS timestamping, SD integrity and the
-   CSV format the analysis pipeline validates. Two MCUs also mean a bug in brand-new radio firmware
-   cannot cost a reading, which matters while that firmware is being written.
-
-   **What this costs**, stated so it can be weighed later: a second board per trap, roughly 10 mA of
-   extra idle draw, two firmwares to maintain and a fuller enclosure.
-
-   **Revisit it when** the enclosure or the power budget cannot carry two boards, when the trap needs
-   something the tapped line cannot give it, or when the logger has to change for its own reasons
-   anyway. At that point consolidating onto one MCU becomes the cheaper option, and nothing here
-   forbids it.
-2. **The firing decision is local.** The board that hears the tag moves the servo, and decides on
+1. **The firing decision is local.** The node that reads the tag moves its own servo and decides on
    its own. No network hop sits in the trigger path: a lost packet or a restarted access point must
-   never cost a capture.
-3. **The radio carries events, never raw readings.** A feeding animal produces dozens of reads per
-   visit; the ESP32 collapses them into one visit event. The raw record stays on the Feather's SD
-   card, which remains the source of truth. Section 2.3 is why.
-4. **Star first, mesh as a documented fallback.** Under R7 every node is awake, so relaying is
-   technically available and is the answer for a trap that cannot reach the gateway on its own. It is
-   not the default: a single LoRa hop already covers kilometres, and every relayed packet costs
-   airtime on a shared channel. Add hops only for traps that measure a bad link.
-5. **The radio sits behind an interface.** ESP-NOW is the cheapest way to get two nodes talking on
-   the bench; LoRa is what reaches across the site. The protocol is defined independently of both, so
-   the transport can change without touching trap logic.
-6. **Sleep is a network-wide policy.** Either every node sleeps or none does, so a node is never
-   asleep while its neighbours relay. Both modes must work without per-node exceptions.
+   never cost a capture. An armed trap stays armed through a reboot and through a dead link.
+2. **The radio carries events, never raw readings.** A feeding animal produces dozens of reads per
+   visit; the node collapses them into one visit event. The raw record stays on the SD card, which
+   remains the source of truth. Section 2.3 is why.
+3. **The SD card is the buffer, not just the archive.** Events are pushed as they happen, and what
+   the station has not acknowledged stays on the card behind a cursor. A node that spends three
+   hours unreachable sends its backlog afterwards; nothing is lost because the radio was down.
+4. **The station schedules, the nodes do not.** Catch-up happens when the station asks a node what
+   it has after event *X*. No node needs to know when its turn is, so no clock synchronisation
+   between nodes is required. Adding a node means adding it to the rotation.
+5. **Star first, mesh as a documented fallback.** Relaying is available because nothing sleeps, and
+   it is the answer for a trap that cannot reach the station on its own. It is not the default: a
+   single LoRa hop covers kilometres, and every relayed packet multiplies airtime. Add hops only for
+   traps that measure a bad link — but reserve the hop field in the frame now, because adding it
+   later breaks the protocol version.
+6. **The radio sits behind an interface.** ESP-NOW is the cheapest way to get two nodes talking on
+   the bench; LoRa is what reaches across the site. The protocol is defined independently of both.
+7. **Sleep is a network-wide policy.** Either every node sleeps or none does, so a node is never
+   asleep while its neighbours relay.
 
-### 3.4 What happens on a capture
+### 3.4 Transmission: push now, reconcile later
+
+The arithmetic says real time is affordable and batching is not needed for capacity:
+
+- a visit event is ~20 bytes, ~50 with the header, which is **0.37 s of airtime** at Long Fast;
+- ten nodes at ~200 events a day each is ~740 s of airtime per day, under **1% channel occupancy**.
+
+With the channel idle 99% of the time, collisions are rare and an ack with retry handles them. So
+events go out **when they happen**, and the scheduled turn exists as the *recovery* path, not the
+main one: the station polls each node in rotation for anything after the last acknowledged event.
+
+A capture never waits for a turn. It is the one message with a live animal behind it.
+
+### 3.5 What happens on a capture
 
 ```mermaid
 sequenceDiagram
     participant A as Tagged animal
     participant R as RFID reader
-    participant F as Feather M0
-    participant N as ESP32 trap node
+    participant N as Trap node
     participant S as Field station
     participant P as Operator
 
     A->>R: PIT tag
-    R->>F: frame on TXD
-    R->>N: the same frame, overheard
-    F->>F: write the reading to SD
-    N->>N: match against local target list
+    R->>N: frame on TXD
+    N->>N: validate CRC, extract the tag
+    N->>N: append the reading to the SD card
+    N->>N: match against the local target list
     N->>N: fire servo
     N->>S: CAPTURED (ack required)
     S-->>N: ACK
@@ -272,11 +267,9 @@ sequenceDiagram
     Note over N,S: unacknowledged? retry with backoff,<br/>and keep reporting state = fired in every heartbeat
 ```
 
-The ESP32 never waits for the network to decide, and the Feather never waits for anything: it writes
-the reading whether or not the trap, the radio or the station exist. Everything after "fire servo"
-is reporting.
+Writing the reading comes before the match on purpose: the record is what survives everything else.
 
-### 3.5 Trap states
+### 3.6 Trap states
 
 ```mermaid
 stateDiagram-v2
@@ -285,7 +278,7 @@ stateDiagram-v2
     Armed --> Idle: DISARM
     Armed --> Fired: target tag read
     Fired --> Idle: serviced on site
-    Idle --> Fault: reader silent · servo stalled · clock unset
+    Idle --> Fault: reader silent · servo stalled · SD write failed · clock unset
     Armed --> Fault: reader silent · servo stalled
     Fault --> Idle: cleared
     note right of Armed
@@ -294,27 +287,18 @@ stateDiagram-v2
     end note
 ```
 
-### 3.6 Data flow
-
-**Real time, over the radio, small.** Tag read → visit event → station → operator UI. A capture
-alert takes the same path, acknowledged and retried until the station confirms it.
-
-**Bulk, over storage, large.** Every reading is written locally in the same CSV layout the analysis
-app already ingests. The station collects those files when a node is reachable; until then the
-node's card is the source of truth. This is the path that works today, and it must keep working when
-the radio does not.
-
 ### 3.7 The two contracts
 
 Four repositories, two contracts. Everything else is internal to one of them.
 
 1. **[The wire protocol](protocol/messages.md)** — between nodes and the station. The nodes are
    written in C and the station in Python, so the contract lives as a versioned document, not as a
-   shared library. It defines an 8-byte header, the uplink and downlink message catalogue,
-   acknowledgement and retry rules, and `targets_version` as the configuration handshake.
-2. **The raw file format** — between the station and the analysis app. The station does not invent a
+   shared library.
+2. **The raw file format** — between the node and the analysis app. The node does not invent a
    format: it writes the CSV layout the analysis app already ingests and validates against the legacy
    pipeline. See `feeder-analysis/openspec/changes/rfid-pipeline-refactor/specs/raw-ingest/`.
+
+The second contract used to be the Feather's problem. It is ours now, which is what R8 says.
 
 ---
 
@@ -322,44 +306,40 @@ Four repositories, two contracts. Everything else is internal to one of them.
 
 ```mermaid
 flowchart LR
-    P0["P0<br/>ESP32 overhears the reader"] --> P1["P1<br/>Local trapping"]
-    P1 --> P2["P2<br/>Two nodes talking"]
-    P2 --> P3["P3<br/>Field station"]
-    P3 --> P4["P4<br/>Range and scale"]
-    P4 --> P5["P5<br/>Power"]
-    P5 -.->|"unlocks"| P6["Sleep policy<br/>configurable"]
+    P0["P0<br/>Read tags"] --> P1["P1<br/>Local trapping"]
+    P1 --> P2["P2<br/>Logging"]
+    P2 --> P3["P3<br/>Two nodes talking"]
+    P3 --> P4["P4<br/>Field station"]
+    P4 --> P5["P5<br/>Range and scale"]
+    P5 --> P6["P6<br/>Power and solar"]
+    P2 -.->|"gates"| DEPLOY(["A Feather may be<br/>retired from a feeder"])
 ```
 
 | Phase | Goal | Done when | Covers |
 |-------|------|-----------|--------|
-| P0 | The ESP32 overhears the reader | Tapping the reader's TXD, the ESP32 validates the frames and prints tags, while the Feather keeps logging normally | — |
-| P1 | Local trapping | A tag in the NVS target list fires the servo, with no radio involved | R2 (local half) |
-| P2 | Two nodes talking | ESP-NOW link, capture alert and heartbeat, acknowledged and retried | R2, R4, R5 |
-| P3 | Field station | Raspberry Pi gateway with a local UI: arm and disarm, edit targets, see alerts and armed state | R3, R4, R5 |
-| P4 | Range and scale | LoRa behind the same interface, ten traps in the field | R1, R6 |
-| P5 | Power | ESP32 cell, buck-boost and enclosure closed; budget measured; solar; configurable sleep policy | R7 |
+| P0 | Read tags | The ESP32 parses the reader's frames, checks the CRC and prints tags | — |
+| P1 | Local trapping | A tag in the NVS target list fires the servo, no radio involved | R2 (local half) |
+| P2 | Logging | Readings land on the SD card in the ingest format, with RTC time, and survive power cuts | R8 |
+| P3 | Two nodes talking | ESP-NOW link, capture alert and heartbeat, acknowledged and retried, cursor-based catch-up | R2, R4, R5 |
+| P4 | Field station | Raspberry Pi gateway with a local UI: arm and disarm, edit targets, see alerts and armed state, poll for backlog | R3, R4, R5 |
+| P5 | Range and scale | LoRa behind the same interface, ten traps in the field | R1, R6 |
+| P6 | Power | Budget measured, solar, charging on the node, configurable sleep policy | R7 |
 
-Phases P0 to P2 run on bench power. No schedule is attached to these phases on purpose: the
-sequence is what matters, and the dates depend on hardware that has not been measured yet.
+**P2 gates deployment, not development.** Radio work can proceed on the bench in parallel, but no
+Feather comes out of a feeder until this firmware writes files the pipeline accepts.
 
-**P0 is smaller than it looks.** The reader is not polled: the original firmware never writes to it
-(`rfid.cpp` contains no `Serial1.write`), it only enables the module and listens. So the ESP32 does
-not need a Modbus master — it needs a frame parser and a CRC check.
+### 4.1 How P2 gets validated cheaply
 
-### 4.1 What is worth doing early even though it looks premature
+The Feather is not thrown away: it becomes the reference. Run both on the same reader for a few
+days, then diff the two SD cards. The format is documented and `feeder-analysis` already has a
+parity gate, so "our logger agrees with the proven one" is a test that can actually be run, not a
+hope.
 
-- **Verify the tap does not disturb the logger** in P0, before any trap logic exists. Watch the
-  Feather's SD output with the ESP32 connected and disconnected: the files must be identical.
-- **Keep the radio behind an interface from P2**, so P4 swaps the transport instead of rewriting the
-  node.
-- **Hold the armed position mechanically, not with servo torque** — see
-  [wiring](hardware/wiring.md#open-issue-what-holds-the-trap-armed). It changes the mechanism, so
-  the later it is found, the more it costs.
+### 4.2 Worth doing early even though it looks premature
 
----
-
-## Annexes
-
-- [Node ↔ station protocol](protocol/messages.md) — message catalogue and reliability rules
-- [Node wiring](hardware/wiring.md) — ESP32 pinout, level-shifting and the rules that protect the hardware
-- [Repository map](../README.md) — what each repository owns
+- **Reserve the hop field in the protocol header** in P3, before any node is deployed.
+- **Keep the radio behind an interface** from P3, so P5 swaps the transport instead of rewriting.
+- **Flush every reading to the SD card** rather than buffering in RAM, and treat a failed write as a
+  `Fault`. A logger that silently stops logging is worse than one that reports it cannot.
+- **Hold the armed position mechanically, not with servo torque** — open question 1. It changes the
+  mechanism, so the later it is found, the more it costs.

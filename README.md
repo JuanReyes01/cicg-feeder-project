@@ -14,7 +14,7 @@ every cross-cutting document — the others link here rather than keeping their 
 
 | Directory | Repository | What it owns |
 |-----------|-----------|--------------|
-| `feeder-node-firmware/` | [feeder-node-firmware](https://github.com/JuanReyes01/feeder-node-firmware) | ESP-IDF firmware for the trap node: it overhears the RFID reader, fires the servo and carries the radio. The Feather logger beside it keeps running unchanged. |
+| `feeder-node-firmware/` | [feeder-node-firmware](https://github.com/JuanReyes01/feeder-node-firmware) | ESP-IDF firmware for the trap node: one ESP32 that reads the RFID module, logs to SD, fires the servo and carries the radio. It reuses the Adalogger FeatherWing and replaces the Feather M0. |
 | `feeder-field-station/` | [feeder-field-station](https://github.com/JuanReyes01/feeder-field-station) | The field station on a Raspberry Pi: radio gateway, local UI to arm traps and edit target tags, alert delivery, raw file storage. |
 | `feeder-analysis/` | [feeder-analysis](https://github.com/JuanReyes01/feeder-analysis) | Desktop app biologists use to browse readings, measure visits, study presence and returns, and export for R. |
 | `feeder-rfid-legacy/` | [feeder-rfid-legacy](https://github.com/JuanReyes01/feeder-rfid-legacy) | The original Python pipeline and notebooks. Archived and left untouched; kept because it is the reference the analysis app is validated against. |

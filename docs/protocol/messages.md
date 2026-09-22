@@ -19,10 +19,15 @@ the station (Python) each implement it, and neither owns it.
 | 0 | 1 | `proto_ver` | 1 for this document. A node rejects frames it does not understand and says so. |
 | 1 | 1 | `msg_type` | See the catalogue below. |
 | 2 | 2 | `node_id` | Sender for uplink, target for downlink. `0xFFFF` broadcasts. |
-| 4 | 2 | `msg_id` | Increments per sender. The pair (`node_id`, `msg_id`) identifies a message. |
+| 4 | 2 | `msg_id` | Increments per sender, never reused. The pair (`node_id`, `msg_id`) identifies a message, and doubles as the backlog cursor. |
 | 6 | 1 | `flags` | bit0 `ack_required`, bit1 `retransmission`. |
-| 7 | 1 | `payload_len` | ≤ 200. |
-| 8 | n | `payload` | Little-endian fields. |
+| 7 | 1 | `hops` | **Reserved.** High nibble: hop limit. Low nibble: hops taken. Both 0 in v1, where every link is direct. |
+| 8 | 1 | `payload_len` | ≤ 200. |
+| 9 | n | `payload` | Little-endian fields. |
+
+`hops` is reserved rather than omitted on purpose. The network starts as a star and may never need
+relaying, but adding a header field to deployed nodes means a protocol version bump and a reflash of
+every trap in the field. One byte now costs nothing.
 
 Timestamps are UTC seconds since the Unix epoch, `uint32`. Tags are the reader's 7 raw bytes, the
 same bytes the logger writes as 14 hex characters.
@@ -52,10 +57,33 @@ saying so, not because the station remembers what it once commanded.
 | `0x83` | `SET_TARGETS` | `targets_version`, `seq`, `seq_total`, `count`, `tag[7] × count` |
 | `0x84` | `GET_STATE` | —, answered with `HEARTBEAT` |
 | `0x85` | `TIME_SYNC` | `epoch` |
+| `0x86` | `GET_BACKLOG` | `after_msg_id`, `max_events` — "send me what I have not acknowledged" |
 | `0x7F` | `ACK` | `acked_msg_id`, `status` |
 
 A 200-byte payload carries 27 tags, so a longer list is split with `seq`/`seq_total` and applied only
 once every part has arrived. Until then the node keeps running its previous list.
+
+## Delivery: push first, reconcile on a turn
+
+Events are **not** batched by default. A visit event is ~50 bytes on the wire, 0.37 s of airtime at
+Long Fast; ten nodes at a couple of hundred events a day keep the channel under 1% occupied. With a
+channel that idle, pushing immediately is cheaper than scheduling, and it gives real time for free.
+
+The scheduled turn exists as the **recovery** path:
+
+1. Every event is written to the node's SD card before it is transmitted. The card is the buffer.
+2. The station acknowledges by `msg_id`. Everything after the last acknowledged `msg_id` stays
+   pending on the card.
+3. In rotation, the station sends `GET_BACKLOG` with the last `msg_id` it holds for that node. The
+   node replies with what came after it, oldest first, `max_events` at a time.
+4. A node that was unreachable for hours is caught up by the next turn. Nothing is lost because the
+   radio was down; it only arrives late.
+
+**The station schedules; nodes never do.** No node needs to know when its turn is, so no clock
+synchronisation between nodes is required, and adding a node means adding it to the rotation. A node
+that does not answer is skipped and tried next round.
+
+A `CAPTURED` message never waits for a turn.
 
 ## Reliability
 
