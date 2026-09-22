@@ -19,42 +19,45 @@ From WinterLab-Berlin
 - The GPS runs on a second UART at 9600 with its own enable pin and a PPS line for the
   one-pulse-per-second signal.
 
-## RFID reader module
+## The tap: one wire
 
-The module exposes Vcc (5 V), GND, on/off, TXD, RXD and LED. Its model is still unidentified, so its
-supply current and logic levels are unverified.
+The ESP32 does not own the reader. The Feather does, and keeps doing so. The ESP32 is added as a
+second listener on the line the reader already drives:
 
-| Module pin | Feather M0 | ESP32 | Note |
+```
+reader TXD ──┬──→ Feather M0 pin 0 (RX1)   unchanged, still logging
+             └──→ ESP32 GPIO27 (UART2 RX)  new, passive
+```
+
+An RX pin observes a serial line without loading it, so one transmitter can drive several listeners.
+The Feather is not modified, not reflashed and not aware of the addition.
+
+| Wire | From | To | Note |
 |---|---|---|---|
-| Vcc (5 V) | — | External 5 V supply, **not the 3V3 pin** | The dev board's regulator cannot carry it |
-| GND | GND | **GND, shared with the ESP32** | Mandatory, see below |
-| TXD | 0 (RX1) | **GPIO27** (UART2 RX) | Through a 5 V → 3.3 V divider |
-| RXD | 1 (TX1) | **GPIO26** (UART2 TX) | Direct, unless the module needs true 5 V |
-| on/off | 16 | **GPIO25** | May need a level shifter, see below |
-| LED | unused | **GPIO33** (input) | Optional, through a divider |
+| Tag frames | reader TXD | **GPIO27** (UART2 RX), 19200 8E1 | Through a divider if TXD idles at 5 V — measure it |
+| Reference | logger GND | **ESP32 GND** | Without it the tap reads nothing |
 
 GPIO27 is chosen deliberately: it is an RTC GPIO, so it can wake the ESP32 from deep sleep through
-`ext0`, the way the original firmware wakes on the RX line. GPIO16 and GPIO17 cannot do that.
+`ext0` when a frame arrives, the way the original firmware wakes on its RX line. GPIO16 and GPIO17
+cannot do that.
 
-## GPS
+**Nothing else is connected to the reader.** No TXD from the ESP32 into the module's RXD, no `on/off`
+line, no LED line: the module is not ours to command. Those pins belong to the Feather, and driving
+them from a second board is how two masters end up fighting over one device.
 
-| Signal | Feather M0 | ESP32 |
-|---|---|---|
-| GPS TX | 11 | **GPIO16** (UART1 RX), 9600 baud |
-| GPS RX | 10 (dummy) | **GPIO17** (UART1 TX) — the original never connects it |
-| ENABLE | 15 | **GPIO4** |
-| PPS | 14 | **GPIO35** (input only, which is enough) |
-
-## Rest of the node
+## Rest of the ESP32 node
 
 | Function | ESP32 | Note |
 |---|---|---|
-| SD card (SPI) | MOSI 23, MISO 19, SCK 18, CS 5 | The Feather had it built in |
-| RTC (I2C) | SDA 21, SCL 22 | |
-| RTC interrupt | GPIO32 | RTC GPIO, wakes on the countdown timer |
-| Servo / reward output | GPIO13 | Through a driver, never straight off the pin |
-| Light barrier | GPIO14 | RTC GPIO |
-| Battery level | GPIO34 | ADC1 through a divider — **ADC2 is unusable while Wi-Fi is on** |
+| Servo signal | GPIO26 | Signal only; the servo's power is the AA pack |
+| Arm button (bench) | GPIO32 | Existing prototype, internal pull-up |
+| Trigger button (bench) | GPIO33 | Existing prototype, internal pull-up |
+| Cell voltage | GPIO34 | ADC1 through a divider — **ADC2 is unusable while Wi-Fi is on** |
+| AA pack voltage | GPIO39 | ADC1, so a trap can report that it will not be able to fire |
+| Radio | SPI for LoRa, or none for ESP-NOW | Decided in P2/P4 |
+
+No SD card, no GPS and no RTC on the ESP32: the scientific record and absolute time belong to the
+Feather, and the station provides time over the protocol's `TIME_SYNC`.
 
 **Do not use** GPIO6-11: they are wired to the flash. Keep GPIO0, 2, 12 and 15 free of signals that
 are active at boot — they are strapping pins and will stop the board from starting.
@@ -84,51 +87,54 @@ stage on a dev board is a linear regulator, whose efficiency is simply the volta
 | Boost to 5 V → the board's AMS1117 → 3.3 V | **~59%** (0.90 × 0.66) |
 
 An LDO from 5 V wastes 1.7 V as heat on every milliamp. From the cell it only wastes ~0.5 V, which
-is why the same part is acceptable in one place and wasteful in the other. The reader needs 5 V, so
-that rail is boosted; the MCU does not, so it never goes through 5 V.
+is why the same part is acceptable in one place and wasteful in the other. The ESP32 needs 3.3 V, so
+its rail never goes through 5 V at all.
 
-### Two supplies, one ground
+Look for a **TPS63020**-class module: buck-boost, 1.8-5.5 V in, 3.3 V out at up to 2 A, and 25 µA
+quiescent — against the 5 mA of an LM2596, which alone would burn 120 mAh a day doing nothing. If
+nothing like it arrives in time, a low-dropout 3.3 V LDO rated 500 mA or more (ME6211, AP2112) fed
+straight from the cell is ~85% and acceptable; an AMS1117 is not, because it cannot work from a
+LiPo.
 
-Sensing and actuation are powered separately, and they stay that way. A servo pulls hundreds of
-milliamps the instant it moves; sharing a rail with the reader and the MCU would drag that rail down
-exactly when the trap fires — the one moment the node must not reset.
+### Three supplies, one ground
+
+Each subsystem has its own source. A servo pulls hundreds of milliamps the instant it moves, and an
+ESP32 does the same when its radio transmits; neither may be able to drag down the rail the logger
+runs on. Ruling 1 of the design applies to power too.
 
 ```mermaid
 flowchart LR
-    subgraph sense["Sensing domain — 1S LiPo"]
-        CELL["1S LiPo<br/>3.0-4.2 V"]
-        BB["buck-boost<br/>3.3 V, ~90%"]
-        BST["MT3608 boost<br/>5 V, set with a meter"]
-        SW["P-MOSFET<br/>high-side switch<br/>GPIO controlled"]
-        MCU["ESP32 + radio<br/>via the 3V3 pin"]
-        RDR["RFID reader<br/>continuous"]
+    subgraph log["Logging — untouched"]
+        L1["1S LiPo"] --> L2["Feather M0 regulator"] --> L3["Feather + GPS + SD"]
+        L2 --> L4["PTM2 boost 5 V"] --> L5["RFID reader"]
     end
 
-    subgraph act["Release domain — 4×AA pack"]
-        AA["4×AA in series<br/>6.0-6.4 V alkaline"]
-        SRV["servo"]
+    subgraph net["Trapping and network — to build"]
+        CELL["1S LiPo<br/>3.0-4.2 V"] --> BB["buck-boost 3.3 V<br/>~90%"] --> MCU["ESP32 + radio<br/>via the 3V3 pin"]
     end
 
-    CELL --> BB --> MCU
-    CELL --> BST --> SW --> RDR
-    AA --> SRV
+    subgraph act["Release — works today"]
+        AA["4×AA in series<br/>6.0-6.4 V"] --> SRV["servo"]
+    end
+
+    L5 -. "TXD, overheard" .-> MCU
     MCU -. "PWM signal" .-> SRV
-    AA == "ground tied to the MCU" ==> MCU
+    MCU === GND(["common ground"])
+    AA === GND
+    L3 === GND
 ```
 
 Notes that matter more than the diagram:
 
-- **The two supplies share a ground.** The PWM line is a signal, and a signal needs a reference. This
-  project has already lost a day to a servo that buzzed without moving because the supply ground was
-  not tied to the ESP32's.
+- **All three share a ground.** The tap and the PWM line are signals, and a signal needs a reference.
+  This project has already lost a day to a servo that buzzed without moving because the supply
+  ground was not tied to the ESP32's.
+- **The ESP32 never hangs off the Feather's 3.3 V rail.** Its transmit peaks would brown out the
+  logger, which is the one failure this whole architecture exists to avoid.
 - **Feed the board's `3V3` pin and bypass its onboard regulator.** An AMS1117 needs roughly 4.4 V in
-  to hold 3.3 V out, which a LiPo only provides when nearly full.
-- **The MOSFET switch keeps `RFID_EN` alive.** The original firmware powers the reader down to save
-  battery (`defs.h`, pin 16). A bare MT3608 has no enable pin, so a high-side P-MOSFET driven from a
-  GPIO restores that capability. It is also what makes the future sleep mode worth anything.
-- **Set the MT3608's output to 5.0 V with a multimeter before connecting anything to it.** It ships
-  at an arbitrary voltage and goes up to 28 V.
-- **Measure both supplies** through dividers into ADC1 pins (GPIO34 and one of 36/39). ADC2 does not
+  to hold 3.3 V out, which a LiPo only provides when nearly full. A board with onboard LiPo
+  management (Heltec, T-Beam) solves this and adds a charger.
+- **Measure both new supplies** through dividers into ADC1 pins (GPIO34 and GPIO39). ADC2 does not
   work while Wi-Fi is on. A trap that cannot fire because its AA pack died is worse than a trap that
   reports a low pack.
 - Four fresh alkaline cells are 6.0-6.4 V, slightly above the usual 4.8-6.0 V servo rating. Four NiMH
@@ -151,18 +157,19 @@ is asked to release. This is a mechanical design change, not a firmware one, and
 While the node is on the desk, do not fight the battery problem at all:
 
 - ESP32 from **USB**, which is needed for flashing and the serial monitor anyway.
-- Reader and servo from the **5 V / 5 A supply already on hand**.
+- Logger and reader from whatever already powers them, or from the **5 V / 5 A supply on hand**.
+- Servo from its **4×AA pack**, which already works.
 - **All grounds tied together**, including the USB ground. This project has already lost time to a
   servo that buzzed without moving because the supply ground was not tied to the ESP32's.
 
-A 4×AA pack is not a good stand-in for the 5 V rail: four fresh alkaline cells are 6.0-6.4 V, above
-what the reader expects, so it would need a regulator anyway — and the LM2596 on hand is marginal
-there, because a buck needs meaningful headroom above its output.
+### The logger's own chain, noted and left alone
 
-### The converter that is already on the hardware
+The 3.3 V to 5 V converter feeding the reader is a **Bel/CUI PTM2-3-S5-S**: isolated, 2 W, 5 V at
+0.4 A, SIP7. It hangs off the Feather's regulated rail, so the chain is cell → linear regulator
+(~79%) → boost (~80%), about **63% end to end**, and roughly a third of the logger's pack goes to
+heat.
 
-The 3.3 V to 5 V converter on the existing boards is a **Bel/CUI PTM2-3-S5-S**: isolated, 2 W, 5 V
-at 0.4 A, SIP7. It does not survive into the new design. Two reasons are recorded in
-[the design document](../design.md#22-power-constraints): a LiPo cell cannot feed it directly
-(4.2 V full versus a 3.63 V input maximum), and the chain it belongs to wastes about a third of the
-pack. Its 0.4 A ceiling may also sit below the reader's real draw, which is still unmeasured. Do not carry that chain into the new node without revisiting it.
+That is worth fixing one day — a single boost from the cell would be ~90% — but not now: it means
+opening a working logger, and this iteration does not touch one. Two things it does tell us, for
+free: the reader draws **under 0.4 A**, since that converter carries it today, and any future rework
+of that chain has to be sized above the reader's real draw, which is still unmeasured.
