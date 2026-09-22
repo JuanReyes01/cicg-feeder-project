@@ -77,6 +77,10 @@ unproven: the code means 8.8 × 70 × 129 mm, which is 79.4 cm³. 10 Ah at 3.7 V
 **466 Wh/L**, well above what a LiPo pouch delivers (250-300 Wh/L is typical). The honest planning
 figure is **20-24 Wh, i.e. 5,400-6,400 mAh**, pending a discharge test.
 
+**Single cell is a fixed constraint.** The 1S LiPo packs were already bought for the previous
+iteration. Nothing below asks for a different battery: a single cell is enough, and what has to
+change is the converter topology, not the chemistry.
+
 **The cell cannot feed the PTM2-3-S5-S directly.** A LiPo runs 4.2 V full to 3.0 V empty; that
 converter's input range is 2.97-3.63 V. It has to hang off a regulated 3.3 V rail, which in the
 original design means:
@@ -85,9 +89,26 @@ original design means:
 cell 4.2 V → linear regulator 3.3 V (~79%, the rest is heat) → boost 5 V (~80%) ≈ 63% end to end
 ```
 
-For an always-on node that throws away about a third of the pack. The fix is a single boost stage
-straight from the cell to 5 V (~90%), sized for the reader's real current — which the 0.4 A PTM2
-may not cover.
+For an always-on node that throws away about a third of the pack. Both rails should instead come
+off the cell directly:
+
+```
+                  ┌── boost → 5 V (~90%) ────────→ RFID reader
+cell 3.0-4.2 V ───┤
+                  └── buck-boost → 3.3 V (~90%) ─→ MCU and radio
+```
+
+A buck-boost is required on the 3.3 V rail, not an LDO: the cell crosses 3.3 V as it discharges, so
+a linear regulator would brown out and strand the bottom of the curve. The dev-board LDO is worse
+still — an AMS1117 needs roughly 4.4 V in to hold 3.3 V out, which a LiPo provides only when nearly
+full. Feed the board's 3V3 pin from the buck-boost and bypass its regulator.
+
+Size the 5 V boost above the reader's real current draw, which is still unmeasured and which the
+0.4 A PTM2 may not cover in any case.
+
+**If runtime has to grow without changing the battery**, cells go in **parallel**: same voltage,
+more capacity, and the packs are already on hand. Series is a different animal and is not worth it
+here — it needs a balancing BMS and turns a simple node into a battery-management problem.
 
 **The draw.** Under R7 nothing sleeps, so consumption is continuous:
 
