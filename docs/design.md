@@ -110,6 +110,8 @@ Size the 5 V boost above the reader's real current draw, which is still unmeasur
 more capacity, and the packs are already on hand. Series is a different animal and is not worth it
 here — it needs a balancing BMS and turns a simple node into a battery-management problem.
 
+**The servo has its own supply.** Sensing (reader, MCU, radio) runs off the LiPo; the trap release runs off a separate 4xAA pack, so a firing servo cannot drag down the rail the node needs to stay alive. The budget below covers the sensing domain only. See [wiring](hardware/wiring.md#two-supplies-one-ground).
+
 **The draw.** Under R7 nothing sleeps, so consumption is continuous:
 
 | Load | Estimate |

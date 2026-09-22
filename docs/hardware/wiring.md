@@ -87,39 +87,64 @@ An LDO from 5 V wastes 1.7 V as heat on every milliamp. From the cell it only wa
 is why the same part is acceptable in one place and wasteful in the other. The reader needs 5 V, so
 that rail is boosted; the MCU does not, so it never goes through 5 V.
 
-### Field power tree
+### Two supplies, one ground
+
+Sensing and actuation are powered separately, and they stay that way. A servo pulls hundreds of
+milliamps the instant it moves; sharing a rail with the reader and the MCU would drag that rail down
+exactly when the trap fires — the one moment the node must not reset.
 
 ```mermaid
 flowchart LR
-    CELL["1S LiPo<br/>3.0-4.2 V"]
-    BB["buck-boost<br/>3.3 V, ~90%"]
-    BST["MT3608 boost<br/>5 V, set with a meter"]
-    SW["P-MOSFET<br/>high-side switch<br/>GPIO controlled"]
-    RDR["RFID reader<br/>continuous"]
-    CAP["bulk cap<br/>2200-4700 µF"]
-    SRV["servo<br/>seconds per capture"]
-    MCU["ESP32 + radio<br/>via the 3V3 pin"]
+    subgraph sense["Sensing domain — 1S LiPo"]
+        CELL["1S LiPo<br/>3.0-4.2 V"]
+        BB["buck-boost<br/>3.3 V, ~90%"]
+        BST["MT3608 boost<br/>5 V, set with a meter"]
+        SW["P-MOSFET<br/>high-side switch<br/>GPIO controlled"]
+        MCU["ESP32 + radio<br/>via the 3V3 pin"]
+        RDR["RFID reader<br/>continuous"]
+    end
+
+    subgraph act["Release domain — 4×AA pack"]
+        AA["4×AA in series<br/>6.0-6.4 V alkaline"]
+        SRV["servo"]
+    end
 
     CELL --> BB --> MCU
-    CELL --> BST
-    BST --> SW --> RDR
-    BST --> CAP --> SRV
+    CELL --> BST --> SW --> RDR
+    AA --> SRV
+    MCU -. "PWM signal" .-> SRV
+    AA == "ground tied to the MCU" ==> MCU
 ```
 
 Notes that matter more than the diagram:
 
+- **The two supplies share a ground.** The PWM line is a signal, and a signal needs a reference. This
+  project has already lost a day to a servo that buzzed without moving because the supply ground was
+  not tied to the ESP32's.
 - **Feed the board's `3V3` pin and bypass its onboard regulator.** An AMS1117 needs roughly 4.4 V in
   to hold 3.3 V out, which a LiPo only provides when nearly full.
 - **The MOSFET switch keeps `RFID_EN` alive.** The original firmware powers the reader down to save
   battery (`defs.h`, pin 16). A bare MT3608 has no enable pin, so a high-side P-MOSFET driven from a
   GPIO restores that capability. It is also what makes the future sleep mode worth anything.
-- **The servo runs off a capacitor, not off the converter.** A trap fires rarely and briefly, but a
-  servo pulls several hundred milliamps while it moves — more than a small boost module will give.
-  Let the boost charge a bulk capacitor slowly and let the capacitor deliver the burst.
 - **Set the MT3608's output to 5.0 V with a multimeter before connecting anything to it.** It ships
   at an arbitrary voltage and goes up to 28 V.
-- **One ground.** Cell, converters, reader, servo and MCU share it.
-- **Measure the battery** through a divider into GPIO34 (ADC1). ADC2 does not work while Wi-Fi is on.
+- **Measure both supplies** through dividers into ADC1 pins (GPIO34 and one of 36/39). ADC2 does not
+  work while Wi-Fi is on. A trap that cannot fire because its AA pack died is worse than a trap that
+  reports a low pack.
+- Four fresh alkaline cells are 6.0-6.4 V, slightly above the usual 4.8-6.0 V servo rating. Four NiMH
+  give 4.8 V, sit inside the rating and are rechargeable.
+
+### Open issue: what holds the trap armed
+
+Today `TRAP_ARMED` means the servo is *holding against its mechanical end* (`src/main.c`), with the
+PWM signal driving continuously. On a bench that is fine. In the field it is not: a trap sits armed
+for hours or days, and a servo pushing against a stop draws a stall-level current the whole time and
+heats up. A 4×AA pack would not survive a day of it.
+
+The armed position has to be held **mechanically** — a latch, a detent or an over-centre linkage —
+so that the servo moves, the firmware then stops driving the PWM, and the servo goes limp until it
+is asked to release. This is a mechanical design change, not a firmware one, and it belongs in
+`hardware/` before a trap goes outside.
 
 ### Bench setup, for now
 
