@@ -1,0 +1,15 @@
+# Each subproject is its own repository.
+/feeder-analysis/
+/feeder-field-station/
+/feeder-node-firmware/
+/feeder-rfid-legacy/
+
+# Field data never lives in git.
+/data/
+
+# FreeCAD leaves backups next to the models.
+*.FCBak
+*.FCStd1
+
+# Agent tooling cache.
+/.atl/
