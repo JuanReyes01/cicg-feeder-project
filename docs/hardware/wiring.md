@@ -104,7 +104,7 @@ runs on. Ruling 1 of the design applies to power too.
 
 ```mermaid
 flowchart LR
-    subgraph log["Logging — untouched"]
+    subgraph log["Logging — left as it is"]
         L1["1S LiPo"] --> L2["Feather M0 regulator"] --> L3["Feather + GPS + SD"]
         L2 --> L4["PTM2 boost 5 V"] --> L5["RFID reader"]
     end

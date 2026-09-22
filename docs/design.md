@@ -28,9 +28,9 @@ and fires it by hand, standing at the feeder.
 A trap fires on its own when a target animal is read, and a person finds out without walking to the
 feeder.
 
-**The loggers are not replaced.** A trap-equipped feeder keeps its Feather, its reader and its SD
+**The loggers are left alone for now.** A trap-equipped feeder keeps its Feather, its reader and its SD
 card exactly as they are, and gains a second board — an ESP32 — that listens to the same reader,
-drives the servo and carries the radio. Feeders without a trap are not touched at all.
+drives the servo and carries the radio. Feeders without a trap need no change at all. This is a choice made for speed, not a rule: see ruling 1 for what it costs and when to revisit it.
 
 That split is the central decision of this design, and section 3 explains why.
 
@@ -79,7 +79,7 @@ is proven must not be endangered by what is new.
 
 | Domain | Powers | Supply | Status |
 |--------|--------|--------|--------|
-| Logging | Feather M0, RFID reader, GPS, SD | Its own LiPo, through the existing chain | Works today, **not touched** |
+| Logging | Feather M0, RFID reader, GPS, SD | Its own LiPo, through the existing chain | Works today, left as it is |
 | Trapping and network | ESP32 and its radio | Its own LiPo + buck-boost to 3.3 V | To build |
 | Release | Servo | 4×AA pack | Works today |
 
@@ -179,7 +179,7 @@ flowchart TB
     subgraph field["Field — battery powered"]
         T1["Trap-equipped feeder<br/>Feather + reader + ESP32 + servo"]
         T2["Trap-equipped feeder<br/>…up to 10"]
-        F1["Plain feeder<br/>Feather + reader only, untouched"]
+        F1["Plain feeder<br/>Feather + reader only, unchanged"]
     end
 
     subgraph station["Field station — permanently powered"]
@@ -220,11 +220,19 @@ design, debug or keep in lockstep — only a shared serial line that one of them
 
 Treat these as decided unless the field says otherwise.
 
-1. **What is proven stays untouched; what is new lives on its own board.** The logger is
-   field-tested and its output feeds a parity-gated analysis pipeline. The network is new and will
-   break repeatedly while it is built. A bug in the radio firmware must not be able to cost a single
-   reading, and with two separate MCUs and two separate storage paths it cannot. The ESP32 can be
-   reflashed, hung or removed entirely and the science continues.
+1. **Leave the logger alone — because it is the shortest path, not because it is sacred.** The
+   Feather's firmware can be changed, and one day it may be worth changing. Today it is not: keeping
+   it means the trap works without re-proving RFID reading, GPS timestamping, SD integrity and the
+   CSV format the analysis pipeline validates. Two MCUs also mean a bug in brand-new radio firmware
+   cannot cost a reading, which matters while that firmware is being written.
+
+   **What this costs**, stated so it can be weighed later: a second board per trap, roughly 10 mA of
+   extra idle draw, two firmwares to maintain and a fuller enclosure.
+
+   **Revisit it when** the enclosure or the power budget cannot carry two boards, when the trap needs
+   something the tapped line cannot give it, or when the logger has to change for its own reasons
+   anyway. At that point consolidating onto one MCU becomes the cheaper option, and nothing here
+   forbids it.
 2. **The firing decision is local.** The board that hears the tag moves the servo, and decides on
    its own. No network hop sits in the trigger path: a lost packet or a restarted access point must
    never cost a capture.
