@@ -74,6 +74,6 @@ are active at boot — they are strapping pins and will stop the board from star
 
 The 3.3 V to 5 V converter found on the existing hardware is a **Bel/CUI PTM2-3-S5-S**: isolated,
 2 W, 5 V at 0.4 A, SIP7. Two findings about it are recorded in
-[the requirements](../requirements/trap-network-requirements.md): a LiPo cell cannot feed it
-directly (4.2 V full versus a 3.63 V input maximum), and the resulting chain wastes about a third of
-the pack. Do not carry that chain into the new node without revisiting it.
+[the design document](../design.md#22-power-constraints): a LiPo cell cannot feed it directly
+(4.2 V full versus a 3.63 V input maximum), and the resulting chain wastes about a third of the
+pack. Do not carry that chain into the new node without revisiting it.

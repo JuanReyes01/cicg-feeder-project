@@ -24,24 +24,13 @@ every cross-cutting document — the others link here rather than keeping their 
 Each subdirectory is an independent git repository, ignored here. Only `docs/` and `hardware/` are
 versioned in this repository.
 
-## How the pieces talk
-
-Four repositories, two contracts. Everything else is internal to one of them.
-
-1. **[The wire protocol](docs/protocol/messages.md)** — between nodes and the station. The nodes are
-   written in C and the station in Python, so the contract lives as a versioned document, not as a
-   shared library.
-2. **The raw file format** — between the station and the analysis app. The station does not invent a
-   format: it writes the same CSV layout the analysis app already ingests and validates against the
-   legacy pipeline. See `feeder-analysis/openspec/changes/rfid-pipeline-refactor/specs/raw-ingest/`.
-
 ## Start here
 
-1. [Requirements](docs/requirements/trap-network-requirements.md) — what the client asked for, the
-   constraints, and what is still unknown.
-2. [Architecture](docs/architecture/overview.md) — how the system is put together and why.
-3. [Protocol](docs/protocol/messages.md) — the messages nodes and the station exchange.
-4. [Wiring](docs/hardware/wiring.md) — the node pinout and the rules that protect the hardware.
+1. **[Design](docs/design.md)** — read this one front to back: context, requirements, architecture
+   and roadmap. Four repositories, two contracts, and the reasoning behind both.
+2. [Protocol](docs/protocol/messages.md) — reference: the messages nodes and the station exchange.
+3. [Wiring](docs/hardware/wiring.md) — reference: the node pinout and the rules that protect the
+   hardware.
 
 ## Status
 
