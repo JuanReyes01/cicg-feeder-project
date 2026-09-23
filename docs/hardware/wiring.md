@@ -64,19 +64,23 @@ exactly seven silently rejected every real frame.
 | Reader LED | **GPIO4** | The module's read indicator. Watching it proves the reader is alive independently of the serial line, which is how the bring-up was untangled |
 | Reader on/off | **+5 V**, or GPIO25 → high-side switch | Must be HIGH or the module never starts. On the bench, tie it straight to 5 V |
 
-### The pull-up is not optional (measured, 2026-09-23)
+### No pull-up is needed (retracted claim, 2026-09-23)
 
-The module's TXD idles at **2.42 V**. The ESP32 needs **2.475 V** (0.75 × VDD) to call an input
-high. It falls 55 mV short, so the line reads as a permanent low: the bytes arrive inverted and
-garbled, and no frame ever validates.
+An earlier revision of this document stated that the TXD idles at 2.42 V, falls 55 mV below the
+ESP32's 2.475 V threshold, and needs a 1 kΩ pull-up. **That was wrong and is retracted.** P0 went on
+to work with no resistor of any kind on the line.
 
-A **1 kΩ pull-up from GPIO27 to 3.3 V** fixes it. The ESP32's internal pull-up — roughly 45 kΩ, and
-already enabled by the UART driver — is far too weak to lift that line, which the bring-up probe
-confirmed by reading low with it on.
+Two mistakes produced it, and both are worth remembering:
 
-This is also why the same module worked for years on the Feather: the ESP32's 0.75 × VDD threshold
-is unusually strict, and the SAMD21 accepts a lower level. Fifty-five millivolts separate a system
-that works from one that does not.
+- The 2.42 V was measured **with the ESP32 unpowered**. A powered-down chip's protection diodes sink
+  current from any signal reaching them and drag it down, so the reading described the measurement
+  setup, not the module. Never characterise a line into a board that is switched off.
+- The garbled bytes that seemed to confirm it (`22 00 03 55 06 00 07 FF FF ...`) were **partial tag
+  reads from the module itself**, not misread logic levels. They cleared up when the tag was passed
+  properly through the coil, not when anything electrical changed.
+
+What actually made P0 work: passing the tag far enough into the coil, and reading the byte count
+from the frame instead of assuming seven.
 | SD SCK / MISO / MOSI | **18 / 19 / 23** | VSPI |
 | SD CS | **GPIO5** | The wing's CS trace is cut and rerouted here |
 | RTC SDA / SCL | **21 / 22** | PCF8523 at 0x68 |

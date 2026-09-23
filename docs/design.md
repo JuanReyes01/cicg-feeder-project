@@ -404,8 +404,12 @@ hope.
 - **Keep the two links apart in the code** from P1. The trigger link and the station link have
   opposite priorities — milliseconds versus reliability over hours — and merging them later is much
   harder than keeping them separate from the start.
-- **Measure the trigger latency in P1**, from tag read to servo movement, and write the number down.
-  It is the figure the whole trap design rests on and nobody has it yet.
+- **~~Measure the trigger latency in P1~~ — measured, 2026-09-23: 6.3 ms and 6.9 ms** from the tag
+  being parsed to the release confirming, over ESP-NOW on the bench. The radio hop that ruling 1
+  worried about costs almost nothing against an animal that feeds for seconds.
+  **The caveat that keeps this honest:** that figure ends when the servo is *commanded*, not when the
+  arm has *moved*. A servo takes on the order of a hundred milliseconds to travel, and that has not
+  been measured. The electrical path is proven fast; the mechanical one is still an unknown.
 - **Keep the station link behind an interface** from P3, so P5 swaps ESP-NOW or Wi-Fi for LoRa
   instead of rewriting the device.
 - **Flush every reading to the SD card** rather than buffering in RAM, and treat a failed write as a
