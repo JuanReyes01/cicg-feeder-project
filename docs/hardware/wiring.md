@@ -38,16 +38,45 @@ From WinterLab-Berlin
 - The reader speaks **UART, 19200 baud, 8E1** — even parity, which is easy to miss.
 - **The reader is never polled.** `rfid.cpp` contains no `Serial1.write()`: the firmware enables the
   module and listens. It pushes a frame whenever it reads a tag, so no Modbus master is needed —
-  only frame sync, a CRC16 check and seven tag bytes.
+  only frame sync, a CRC16 check and the first seven data bytes.
 - `RFID_EN` (pin 16) powers the reader on and off to save battery.
+
+A real frame captured on the bench, 2026-09-23:
+
+```
+03 03 0C 03 84 19 9C 87 EC 06 00 00 00 00 00 E5 15
+│  │  │  └──────── 12 data bytes ─────────┘ └ CRC ┘
+│  │  └─ byte count: 12, NOT 7
+│  └─ function
+└─ device address
+```
+
+**The count is read from the frame and never assumed.** The module pads the tag out to twelve
+bytes. The original firmware accepted any length and took the first seven; tightening that to
+exactly seven silently rejected every real frame.
 
 ### Pinout
 
 | Signal | ESP32 | Note |
 |---|---|---|
-| Reader TXD | **GPIO27** (UART2 RX), 19200 8E1 | Through a divider if TXD idles at 5 V — measure it first |
+| Reader TXD | **GPIO27** (UART2 RX), 19200 8E1 | **Needs a 1 kΩ pull-up to 3.3 V** — see below |
 | Reader RXD | not connected | The module is never commanded |
-| Reader on/off | **GPIO25** → high-side switch | Restores the original's power gating |
+| Reader LED | **GPIO4** | The module's read indicator. Watching it proves the reader is alive independently of the serial line, which is how the bring-up was untangled |
+| Reader on/off | **+5 V**, or GPIO25 → high-side switch | Must be HIGH or the module never starts. On the bench, tie it straight to 5 V |
+
+### The pull-up is not optional (measured, 2026-09-23)
+
+The module's TXD idles at **2.42 V**. The ESP32 needs **2.475 V** (0.75 × VDD) to call an input
+high. It falls 55 mV short, so the line reads as a permanent low: the bytes arrive inverted and
+garbled, and no frame ever validates.
+
+A **1 kΩ pull-up from GPIO27 to 3.3 V** fixes it. The ESP32's internal pull-up — roughly 45 kΩ, and
+already enabled by the UART driver — is far too weak to lift that line, which the bring-up probe
+confirmed by reading low with it on.
+
+This is also why the same module worked for years on the Feather: the ESP32's 0.75 × VDD threshold
+is unusually strict, and the SAMD21 accepts a lower level. Fifty-five millivolts separate a system
+that works from one that does not.
 | SD SCK / MISO / MOSI | **18 / 19 / 23** | VSPI |
 | SD CS | **GPIO5** | The wing's CS trace is cut and rerouted here |
 | RTC SDA / SCL | **21 / 22** | PCF8523 at 0x68 |

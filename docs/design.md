@@ -151,7 +151,7 @@ channel, **raw readings never go over the radio**. Events do, and comfortably â€
 | # | Question | Why it matters |
 |---|----------|----------------|
 | 1 | What holds a trap armed â€” the servo or a mechanical latch? | Today the servo holds against its stop, drawing stall current for as long as the trap is armed. It has to become mechanical before a trap goes outside. |
-| 2 | What is the reader's range on the coil, in centimetres? | It decides whether the trap fires while the animal is in position or after it has left. Together with the trigger-link latency, it is what sets the system's hit rate. The antenna cable itself is already tested and is not in question. |
+| 2 | What is the reader's range on the coil, in centimetres? | **Partly answered on the bench, 2026-09-23: the tag has to pass almost entirely through the coil.** That is centimetres, not tens of them, and it turns the feeder's geometry into part of the detection system: the coil has to encircle the exact spot where the bird puts its head, not sit near it. Still to measure properly, with the tag on the real mechanism. |
 | 3 | Is there a location with permanent power for the station? | The station listens continuously and is the one device that should not be on battery. |
 | 4 | Does a trap fire on any tag in a shared list, or does each trap have its own? | Decides whether `SET_TARGETS` is ever broadcast. |
 | 5 | Can a fired trap be re-armed remotely, or does it always need a person? | Affects the state machine and the mechanism. |
