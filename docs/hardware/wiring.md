@@ -21,11 +21,10 @@ release and the station.
 
 | Part | Role | Reused or new |
 |------|------|---------------|
-| ESP32 | Reader, logging, trap logic, both radios | New |
+| ESP32 | Reader, logging, trap logic, both links over its own radio | New |
 | Adalogger FeatherWing | microSD on SPI + PCF8523 RTC on I²C, no microcontroller | **Reused** from the Feather stack |
 | RFID reader module | Emits a frame per tag read | Reused |
 | Antenna coil | On its own cable, away from the electronics | Reused, **already tested** |
-| LoRa module | Reaching the station across the site | New, from P5 |
 
 The FeatherWing is a breakout, not a shield: it carries no MCU, so it wires to the ESP32 like any
 other SPI + I²C peripheral. Both parts are 3.3 V, so no level shifting between them.
@@ -53,13 +52,13 @@ From WinterLab-Berlin
 | SD CS | **GPIO5** | The wing's CS trace is cut and rerouted here |
 | RTC SDA / SCL | **21 / 22** | PCF8523 at 0x68 |
 | RTC INT | **GPIO4** | Optional today; RTC-capable, for the future timer wake |
-| LoRa CS / RST / DIO0 | **17 / 16 / 13** | Shares VSPI with the SD card |
+| LoRa CS / RST / DIO0 | *reserved:* 17 / 16 / 13 | Not wired in the prototype; kept free for P5 |
 | Cell voltage | **GPIO34** | ADC1 through a divider — **ADC2 is unusable while Wi-Fi is on** |
 
 GPIO27 is deliberate: it is an RTC GPIO, so a frame can wake the ESP32 from deep sleep through
 `ext0` when the sleep policy of R7 becomes configurable.
 
-**The SD card and the LoRa module share one SPI bus.** That works — different chip selects — but it
+**If LoRa is ever added, it shares the SD card's SPI bus.** That works — different chip selects — but it
 is a classic source of intermittent bugs: every transaction must deassert its CS, and a slow SD
 write must not sit inside a radio interrupt. If they interfere, moving LoRa to HSPI (14/12/13) is
 the escape hatch, minding that GPIO12 is a strapping pin.

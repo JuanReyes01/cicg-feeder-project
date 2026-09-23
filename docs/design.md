@@ -35,9 +35,9 @@ firmware:
 | | Device 1 — reader | Device 2 — release |
 |---|---|---|
 | Sits | at the drinking port, antenna on its own cable | on the trap mechanism |
-| Has | ESP32, RFID module, Adalogger FeatherWing, LoRa | ESP32, servo |
+| Has | ESP32, RFID module, Adalogger FeatherWing | ESP32, servo |
 | Does | reads tags, logs to SD, decides, talks to the station | moves the servo when told |
-| Radio | ESP-NOW to device 2, LoRa to the station | ESP-NOW to device 1 only |
+| Radio | ESP-NOW to device 2, ESP-NOW to the station | ESP-NOW to device 1 only |
 
 Device 1 takes over everything the Feather did — reading the RFID module, timestamping, writing the
 SD card — and adds the target-tag list and the radios. The **Adalogger FeatherWing is reused as
@@ -114,7 +114,7 @@ them travels by radio.
 
 | Device | Powers | Supply |
 |--------|--------|--------|
-| 1, reader | ESP32, RFID reader, SD, RTC, LoRa | 1S LiPo, buck-boost to 3.3 V + boost to 5 V for the reader |
+| 1, reader | ESP32, RFID reader, SD, RTC | 1S LiPo, buck-boost to 3.3 V + boost to 5 V for the reader |
 | 2, release | ESP32, servo | 4×AA pack: the servo directly, and a buck down to 3.3 V for the ESP32 |
 
 Device 2's buck can be the **LM2596 already on hand**: it needs at least 4.5 V in, which the AA pack
@@ -171,7 +171,6 @@ flowchart LR
     subgraph d1["Device 1 — reader"]
         ESP1["ESP32"]
         WING["Adalogger FeatherWing<br/>microSD + PCF8523 RTC"]
-        LORA["LoRa module"]
     end
     subgraph d2["Device 2 — release"]
         ESP2["ESP32"]
@@ -182,10 +181,9 @@ flowchart LR
     ANT --- RDR
     RDR -->|"UART 19200 8E1"| ESP1
     ESP1 <-->|"SPI + I²C"| WING
-    ESP1 <--> LORA
     ESP1 ==>|"ESP-NOW: FIRE<br/>paired, encrypted, acked"| ESP2
     ESP2 -->|"PWM"| SRV
-    LORA <-.->|"LoRa: events and commands"| GW
+    ESP1 <-.->|"ESP-NOW: events and commands"| GW
 ```
 
 The FeatherWing is reused rather than replaced: no microcontroller of its own, just a microSD socket
@@ -371,12 +369,24 @@ flowchart LR
 | P2 | Logging | Readings land on the SD card in the ingest format, with RTC time, and survive power cuts | R8 |
 | P3 | Talking to the station | Capture alert, heartbeat and release health, acknowledged and retried, cursor-based catch-up | R4, R5 |
 | P4 | Field station | Raspberry Pi gateway with a local UI: arm and disarm, edit targets, see alerts and armed state, poll for backlog | R3, R4, R5 |
-| P5 | Range and scale | LoRa behind the same interface, ten feeders in the field | R1, R6 |
+| P5 | Range and scale | The site is surveyed, the transport is chosen on that evidence, ten feeders in the field | R1, R6 |
 | P6 | Power | Budget measured, solar, charging, configurable sleep policy | R7 |
 
 P1 comes before logging on purpose: it is the riskiest unknown in the whole design, because it puts
 a radio hop where a wire used to be. Prove it early, with a tag in one hand and a stopwatch on the
 servo.
+
+**The prototype uses only the ESP32's own radio. No LoRa is bought yet.** P5 starts with a range
+survey, not a purchase: two ESP32s with `WIFI_PROTOCOL_LR` enabled — Espressif's proprietary Long
+Range mode, about a kilometre line of sight, usable here because every device in the network is an
+ESP32 — one left where the station would sit, the other walked around the site, noting where the
+link dies.
+
+That survey decides the spend. Three outcomes: it covers every feeder and no radio is bought; it
+covers some, and only the far readers get LoRa; it covers little, and LoRa is bought for all
+readers, knowing exactly why. Note that **2.4 GHz is absorbed by foliage**, which is precisely where
+915 MHz earns its price — so the survey has to be walked in the real vegetation, not across a car
+park. Releases never need LoRa: they only ever talk to the reader beside them.
 
 **P2 gates deployment, not development.** Radio work can proceed on the bench in parallel, but no
 Feather comes out of a feeder until this firmware writes files the pipeline accepts.
