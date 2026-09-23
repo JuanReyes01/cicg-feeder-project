@@ -51,16 +51,28 @@ same bytes the logger writes as 14 hex characters.
 
 ## Uplink, node to station
 
-| Type | Name | Payload |
-|------|------|---------|
-| `0x01` | `HELLO` | `fw_version[3]`, `app` (0 reader, 1 trap), `targets_version`, `boot_count` |
-| `0x02` | `HEARTBEAT` | `state`, `battery_mv`, `clock_epoch`, `clock_source`, `targets_version`, `reads_today`, `last_read_epoch` |
-| `0x03` | `VISIT` | `tag[7]`, `start_epoch`, `duration_s`, `read_count` |
-| `0x04` | `CAPTURED` | `tag[7]`, `epoch`, `state_after` |
-| `0x05` | `FAULT` | `code`, `detail[..]` — reader silent, servo stalled, SD failure, clock unset |
-| `0x7F` | `ACK` | `acked_msg_id`, `status` |
+Every multi-byte field is little endian. Widths are pinned below and are part of the contract: an
+implementation that picks its own width produces frames the other side silently misreads.
 
-`state`: 0 idle, 1 armed, 2 fired, 3 fault. `clock_source`: 0 unset, 1 RTC, 2 GPS.
+| Type | Name | Payload, in order, with widths |
+|------|------|--------------------------------|
+| `0x01` | `HELLO` | `fw_version[3]`, `app` (1, 0 reader / 1 trap), `targets_version` (2), `boot_count` (2) |
+| `0x02` | `HEARTBEAT` | `state` (1), `battery_mv` (2), `clock_epoch` (4), `clock_source` (1), `targets_version` (2), `reads_today` (2), `last_read_epoch` (4) |
+| `0x03` | `VISIT` | `tag[7]`, `start_epoch` (4), `duration_s` (2), `read_count` (2) |
+| `0x04` | `CAPTURED` | `tag[7]`, `epoch` (4), `state_after` (1) |
+| `0x05` | `FAULT` | `code` (1), `detail` (the remainder of the payload) — reader silent, servo stalled, SD failure, clock unset |
+| `0x7F` | `ACK` | `acked_msg_id` (2), `status` (1) |
+
+`state`: 0 idle, 1 armed, 2 fired, 3 fault. `clock_source`: 0 unset, 1 RTC.
+
+**Where these widths came from, and what it means for the firmware.** The station implemented these
+decoders first (`feeder-field-station`, `domain/payloads.py`), and the widths above were chosen
+there and then pinned here: one byte for small enums, two for counters that can exceed 255, four for
+every epoch. **The firmware has not implemented payloads yet**, so unlike the frame header — whose
+C and Python suites share byte vectors — there is no cross-language vector for payload contents.
+Until there is, these widths are the only thing keeping the two halves in agreement. When the
+firmware implements them, it should adopt the station's vectors as its own test data, which restores
+the shared-vector guarantee.
 
 `HEARTBEAT` answers requirement R5: the station knows which traps are armed because every node keeps
 saying so, not because the station remembers what it once commanded.
