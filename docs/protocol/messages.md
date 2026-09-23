@@ -3,6 +3,23 @@
 Status: draft, 2026-09-22. Not implemented yet. This document is the contract: the firmware (C) and
 the station (Python) each implement it, and neither owns it.
 
+## Two links, one frame format
+
+There are two radio links in this system, and they are not the same thing:
+
+| | Trigger link | Station link |
+|---|---|---|
+| Between | device 1 and its paired device 2 | device 1 and the field station |
+| Transport | ESP-NOW, MAC to MAC, encrypted | ESP-NOW on the bench, LoRa in the field |
+| Distance | metres, one hop, never relayed | up to kilometres, relay allowed |
+| What matters | **latency**, in milliseconds | **delivery**, over minutes or hours |
+| Retry | immediately, a few times, then fault | backoff, indefinitely for a capture |
+
+They share this document's frame format so one parser serves both, but they are separate code paths
+with separate budgets. Merging them is a mistake that gets expensive later.
+
+The trigger link's catalogue is small, and lives in its own section at the end.
+
 ## Scope and principles
 
 - **Transport agnostic.** The same frames travel over ESP-NOW on the bench and LoRa in the field.
@@ -99,6 +116,30 @@ A `CAPTURED` message never waits for a turn.
   in the UI as a pending change, never silently assumed.
 - **A node never depends on the station to be safe.** If the link is down, an armed trap stays armed
   and keeps working, and a fired trap keeps trying to tell someone.
+
+## The trigger link, device 1 ↔ device 2
+
+Same frame, different rules. One reader is paired with exactly one release, by MAC address, with
+ESP-NOW encryption enabled. A release obeys nobody else.
+
+| Type | Direction | Name | Payload |
+|------|-----------|------|---------|
+| `0xA0` | 1 → 2 | `FIRE` | `tag[7]`, `fire_id` — the tag is carried for the record, not for the decision |
+| `0xA1` | 2 → 1 | `FIRED` | `fire_id`, `ms_to_move` |
+| `0xA2` | 2 → 1 | `FIRE_FAILED` | `fire_id`, `reason` — servo stalled, pack too low |
+| `0xA3` | 1 → 2 | `PING` | — |
+| `0xA4` | 2 → 1 | `RELEASE_STATE` | `state`, `pack_mv`, `last_fire_id` |
+
+Rules:
+
+- **`FIRE` retries immediately**, a few times over a few tens of milliseconds, and then gives up and
+  raises a fault. There is no point retrying for a minute: the animal has moved.
+- **`fire_id` makes `FIRE` idempotent.** A repeated `FIRE` with an id the release has already
+  executed is acknowledged, not obeyed twice.
+- **The reader pings its release on a heartbeat.** A release that stops answering makes the trap
+  report `Fault` upstream: a trap that cannot fire must never be shown as armed.
+- **The release never decides anything.** It holds no tag list, no arm state and no clock. If it
+  receives a `FIRE`, its paired reader already decided.
 
 ## Open questions
 

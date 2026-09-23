@@ -29,10 +29,22 @@ and fires it by hand, standing at the feeder.
 A trap fires on its own when a target animal is read, and a person finds out without walking to the
 feeder.
 
-**The node becomes a single board.** An ESP32 takes over everything the Feather did — reading the
-RFID module, timestamping, writing the SD card — and adds what is new: the target-tag list, the
-servo and the radio. The **Adalogger FeatherWing is reused as is**: it carries no microcontroller,
-only a microSD socket on SPI and a PCF8523 RTC on I²C, so it wires straight to the ESP32.
+**A feeder holds two independent devices**, each with its own power, its own electronics and its own
+firmware:
+
+| | Device 1 — reader | Device 2 — release |
+|---|---|---|
+| Sits | at the drinking port, antenna on its own cable | on the trap mechanism |
+| Has | ESP32, RFID module, Adalogger FeatherWing, LoRa | ESP32, servo |
+| Does | reads tags, logs to SD, decides, talks to the station | moves the servo when told |
+| Radio | ESP-NOW to device 2, LoRa to the station | ESP-NOW to device 1 only |
+
+Device 1 takes over everything the Feather did — reading the RFID module, timestamping, writing the
+SD card — and adds the target-tag list and the radios. The **Adalogger FeatherWing is reused as
+is**: it carries no microcontroller, only a microSD socket on SPI and a PCF8523 RTC on I²C, so it
+wires straight to the ESP32.
+
+Device 2 carries no reader, no card and no clock. It is an actuator with a radio.
 
 What leaves the node:
 
@@ -97,16 +109,20 @@ Autonomy is explicitly **not** a goal for this iteration. Cells are charged off 
 solar comes later. The numbers below are recorded so they are ready when it matters, not to drive
 decisions now.
 
-**Two supplies, one ground.**
+**Each device powers itself.** They share no wire at all, not even a ground — everything between
+them travels by radio.
 
-| Domain | Powers | Supply |
+| Device | Powers | Supply |
 |--------|--------|--------|
-| Node | ESP32, RFID reader, SD, RTC, radio | 1S LiPo + boost to 5 V for the reader |
-| Release | Servo | 4×AA pack, already working |
+| 1, reader | ESP32, RFID reader, SD, RTC, LoRa | 1S LiPo, buck-boost to 3.3 V + boost to 5 V for the reader |
+| 2, release | ESP32, servo | 4×AA pack: the servo directly, and a buck down to 3.3 V for the ESP32 |
 
-The servo keeps its own pack on purpose: it pulls hundreds of milliamps the instant it moves, and
-that must not sag the rail the node runs on at the exact moment a trap fires. Grounds are tied
-together, because the PWM line is a signal and a signal needs a reference.
+Device 2's buck can be the **LM2596 already on hand**: it needs at least 4.5 V in, which the AA pack
+provides over most of its life, and it is finally in the role it was built for. Its 5 mA quiescent
+draw is worth remembering when autonomy becomes a goal, but not today.
+
+The servo keeping its own pack is not a choice any more, it is the shape of the system: the release
+is a separate device, so a firing servo cannot sag anything the reader depends on.
 
 **The cell.** A single 8870129 LiPo pouch, 3.7 V nominal, sold as 10,000 mAh. Treat that rating as
 unproven: the code means 8.8 × 70 × 129 mm, which is 79.4 cm³. 10 Ah at 3.7 V is 37 Wh, or
@@ -135,7 +151,7 @@ channel, **raw readings never go over the radio**. Events do, and comfortably �
 | # | Question | Why it matters |
 |---|----------|----------------|
 | 1 | What holds a trap armed — the servo or a mechanical latch? | Today the servo holds against its stop, drawing stall current for as long as the trap is armed. It has to become mechanical before a trap goes outside. |
-| 2 | What is the reader's range on the coil, in centimetres? | It decides whether the trap fires while the animal is in position or after it has left. The whole system's hit rate depends on it. |
+| 2 | What is the reader's range on the coil, in centimetres? | It decides whether the trap fires while the animal is in position or after it has left. Together with the trigger-link latency, it is what sets the system's hit rate. The antenna cable itself is already tested and is not in question. |
 | 3 | Is there a location with permanent power for the station? | The station listens continuously and is the one device that should not be on battery. |
 | 4 | Does a trap fire on any tag in a shared list, or does each trap have its own? | Decides whether `SET_TARGETS` is ever broadcast. |
 | 5 | Can a fired trap be re-armed remotely, or does it always need a person? | Affects the state machine and the mechanism. |
@@ -146,26 +162,37 @@ channel, **raw readings never go over the radio**. Events do, and comfortably �
 
 ## 3. Architecture
 
-### 3.1 The node
-
-One board does everything at the feeder.
+### 3.1 A feeder: two devices
 
 ```mermaid
 flowchart LR
-    RDR["RFID reader module<br/>emits a frame per tag read"]
-    ESP["ESP32"]
-    WING["Adalogger FeatherWing<br/>microSD + PCF8523 RTC"]
-    SRV["Servo"]
+    ANT["Antenna coil<br/>on its own cable"]
+    RDR["RFID reader module"]
+    subgraph d1["Device 1 — reader"]
+        ESP1["ESP32"]
+        WING["Adalogger FeatherWing<br/>microSD + PCF8523 RTC"]
+        LORA["LoRa module"]
+    end
+    subgraph d2["Device 2 — release"]
+        ESP2["ESP32"]
+        SRV["Servo"]
+    end
     GW["Field station"]
 
-    RDR -->|"UART 19200 8E1"| ESP
-    ESP <-->|"SPI + I²C"| WING
-    ESP -->|"PWM"| SRV
-    ESP <-.->|"radio"| GW
+    ANT --- RDR
+    RDR -->|"UART 19200 8E1"| ESP1
+    ESP1 <-->|"SPI + I²C"| WING
+    ESP1 <--> LORA
+    ESP1 ==>|"ESP-NOW: FIRE<br/>paired, encrypted, acked"| ESP2
+    ESP2 -->|"PWM"| SRV
+    LORA <-.->|"LoRa: events and commands"| GW
 ```
 
-The FeatherWing is reused rather than replaced: it has no microcontroller of its own, just a microSD
-socket on SPI and an RTC on I²C, so it is a breakout like any other.
+The FeatherWing is reused rather than replaced: no microcontroller of its own, just a microSD socket
+on SPI and an RTC on I²C, so it is a breakout like any other.
+
+**One reader commands exactly one release — the one at its own feeder.** They are paired by MAC
+address and the link is encrypted, so no other node in the network can fire a trap.
 
 At the network level:
 
@@ -204,15 +231,23 @@ buys nothing.
 
 | Component | Owns | Does not own |
 |-----------|------|--------------|
-| Trap node | Reading tags, timestamping, the SD record, matching the target list, firing the servo, the radio link | Deciding *whether* it is armed — the station tells it, and it remembers |
-| Field station | Gateway to the nodes, operator UI, alert delivery, event storage, config distribution | Scientific analysis, and deciding when a trap fires |
+| Device 1, reader | Reading tags, timestamping, the SD record, the target list, the armed state, the decision to fire, both radio links | The servo. It asks; it does not move anything. |
+| Device 2, release | Moving the servo when its paired reader says so, and reporting its own health | Any decision. It has no tag list, no clock and no opinion. |
+| Field station | Gateway to the readers, operator UI, alert delivery, event storage, config distribution | Scientific analysis, and firing traps |
 | Analysis app | Visits, presence, returns, exports, quality reporting | Anything real-time or device-facing |
+
+Keeping the decision in device 1 is what makes device 2 cheap: no reader, no card, no RTC, no LoRa,
+and firmware small enough to be obviously correct.
 
 ### 3.3 Design rulings
 
-1. **The firing decision is local.** The node that reads the tag moves its own servo and decides on
-   its own. No network hop sits in the trigger path: a lost packet or a restarted access point must
-   never cost a capture. An armed trap stays armed through a reboot and through a dead link.
+1. **The trigger crosses exactly one dedicated link, never the mesh and never the station.** The
+   servo lives in a second device, so a radio hop in the trigger path is unavoidable — but it is one
+   hop, between two devices metres apart, over ESP-NOW: milliseconds, paired by MAC, encrypted,
+   acknowledged and retried immediately. Routing a trigger through relays or through the station
+   would add hundreds of milliseconds and a chance to lose the packet exactly while the animal is in
+   position. The decision itself never leaves device 1: no station, no operator and no network is
+   consulted to fire, and an armed trap stays armed through a reboot and through a dead uplink.
 2. **The radio carries events, never raw readings.** A feeding animal produces dozens of reads per
    visit; the node collapses them into one visit event. The raw record stays on the SD card, which
    remains the source of truth. Section 2.3 is why.
@@ -251,41 +286,55 @@ A capture never waits for a turn. It is the one message with a live animal behin
 sequenceDiagram
     participant A as Tagged animal
     participant R as RFID reader
-    participant N as Trap node
+    participant D1 as Device 1 — reader
+    participant D2 as Device 2 — release
     participant S as Field station
     participant P as Operator
 
     A->>R: PIT tag
-    R->>N: frame on TXD
-    N->>N: validate CRC, extract the tag
-    N->>N: append the reading to the SD card
-    N->>N: match against the local target list
-    N->>N: fire servo
-    N->>S: CAPTURED (ack required)
-    S-->>N: ACK
+    R->>D1: frame on TXD
+    D1->>D1: validate CRC, extract the tag
+    D1->>D1: append the reading to the SD card
+    D1->>D1: match against the target list, check armed
+    D1->>D2: FIRE (ESP-NOW, acked)
+    D2->>D2: move the servo
+    D2-->>D1: FIRED
+    D1->>S: CAPTURED (ack required)
+    S-->>D1: ACK
     S->>P: alert — which trap, which tag, when
-    Note over N,S: unacknowledged? retry with backoff,<br/>and keep reporting state = fired in every heartbeat
+    Note over D1,D2: no ack in milliseconds? retry at once.<br/>The animal is still there.
+    Note over D1,S: no ack from the station? retry with backoff,<br/>and keep reporting state = fired in every heartbeat
 ```
 
 Writing the reading comes before the match on purpose: the record is what survives everything else.
+The two retry loops are deliberately different — the trigger link retries in milliseconds because an
+animal is in position, the uplink retries for as long as it takes because an animal is in the trap.
 
-### 3.6 Trap states
+### 3.6 State, and which device holds it
+
+The trap's state lives in **device 1**, because that is where the decision lives. Device 2 keeps only
+what it needs to move an arm.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Idle
-    Idle --> Armed: ARM
-    Armed --> Idle: DISARM
-    Armed --> Fired: target tag read
-    Fired --> Idle: serviced on site
-    Idle --> Fault: reader silent · servo stalled · SD write failed · clock unset
-    Armed --> Fault: reader silent · servo stalled
-    Fault --> Idle: cleared
-    note right of Armed
-        Survives a reboot and a dead link.
-        An armed trap stays armed.
-    end note
+    state "Device 1 — the trap's state" as D1 {
+        [*] --> Idle
+        Idle --> Armed: ARM from the station
+        Armed --> Idle: DISARM
+        Armed --> Fired: target tag read, FIRE acked
+        Fired --> Idle: serviced on site
+        Idle --> Fault: reader silent · SD write failed · clock unset · release unreachable
+        Armed --> Fault: reader silent · release unreachable
+        Fault --> Idle: cleared
+    }
 ```
+
+**`release unreachable` is a fault, not a detail.** A trap whose release stops answering is not
+armed, whatever it believes: device 1 pings its release on a heartbeat, and a silent release makes
+the trap report `Fault` rather than pretend it can still catch something.
+
+Device 2's own machine is three states wide: idle, moving, fault (servo stalled or pack too low to
+move it). It reports them to device 1 and does nothing else with them.
 
 ### 3.7 The two contracts
 
@@ -306,9 +355,9 @@ The second contract used to be the Feather's problem. It is ours now, which is w
 
 ```mermaid
 flowchart LR
-    P0["P0<br/>Read tags"] --> P1["P1<br/>Local trapping"]
+    P0["P0<br/>Read tags"] --> P1["P1<br/>Trigger link"]
     P1 --> P2["P2<br/>Logging"]
-    P2 --> P3["P3<br/>Two nodes talking"]
+    P2 --> P3["P3<br/>Talking to the station"]
     P3 --> P4["P4<br/>Field station"]
     P4 --> P5["P5<br/>Range and scale"]
     P5 --> P6["P6<br/>Power and solar"]
@@ -317,13 +366,17 @@ flowchart LR
 
 | Phase | Goal | Done when | Covers |
 |-------|------|-----------|--------|
-| P0 | Read tags | The ESP32 parses the reader's frames, checks the CRC and prints tags | — |
-| P1 | Local trapping | A tag in the NVS target list fires the servo, no radio involved | R2 (local half) |
+| P0 | Read tags | Device 1 parses the reader's frames, checks the CRC and prints tags | — |
+| P1 | Trigger link | A tag in device 1's NVS target list makes device 2 fire its servo over a paired, encrypted, acknowledged ESP-NOW link, with no station involved | R2 |
 | P2 | Logging | Readings land on the SD card in the ingest format, with RTC time, and survive power cuts | R8 |
-| P3 | Two nodes talking | ESP-NOW link, capture alert and heartbeat, acknowledged and retried, cursor-based catch-up | R2, R4, R5 |
+| P3 | Talking to the station | Capture alert, heartbeat and release health, acknowledged and retried, cursor-based catch-up | R4, R5 |
 | P4 | Field station | Raspberry Pi gateway with a local UI: arm and disarm, edit targets, see alerts and armed state, poll for backlog | R3, R4, R5 |
-| P5 | Range and scale | LoRa behind the same interface, ten traps in the field | R1, R6 |
-| P6 | Power | Budget measured, solar, charging on the node, configurable sleep policy | R7 |
+| P5 | Range and scale | LoRa behind the same interface, ten feeders in the field | R1, R6 |
+| P6 | Power | Budget measured, solar, charging, configurable sleep policy | R7 |
+
+P1 comes before logging on purpose: it is the riskiest unknown in the whole design, because it puts
+a radio hop where a wire used to be. Prove it early, with a tag in one hand and a stopwatch on the
+servo.
 
 **P2 gates deployment, not development.** Radio work can proceed on the bench in parallel, but no
 Feather comes out of a feeder until this firmware writes files the pipeline accepts.
@@ -338,7 +391,13 @@ hope.
 ### 4.2 Worth doing early even though it looks premature
 
 - **Reserve the hop field in the protocol header** in P3, before any node is deployed.
-- **Keep the radio behind an interface** from P3, so P5 swaps the transport instead of rewriting.
+- **Keep the two links apart in the code** from P1. The trigger link and the station link have
+  opposite priorities — milliseconds versus reliability over hours — and merging them later is much
+  harder than keeping them separate from the start.
+- **Measure the trigger latency in P1**, from tag read to servo movement, and write the number down.
+  It is the figure the whole trap design rests on and nobody has it yet.
+- **Keep the station link behind an interface** from P3, so P5 swaps ESP-NOW or Wi-Fi for LoRa
+  instead of rewriting the device.
 - **Flush every reading to the SD card** rather than buffering in RAM, and treat a failed write as a
   `Fault`. A logger that silently stops logging is worse than one that reports it cannot.
 - **Hold the armed position mechanically, not with servo torque** — open question 1. It changes the
