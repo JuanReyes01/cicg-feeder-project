@@ -79,18 +79,24 @@ saying so, not because the station remembers what it once commanded.
 
 ## Downlink, station to node
 
-| Type | Name | Payload |
-|------|------|---------|
-| `0x81` | `ARM` | `expires_epoch` (0 = until disarmed) |
+| Type | Name | Payload, in order, with widths |
+|------|------|--------------------------------|
+| `0x81` | `ARM` | `expires_epoch` (4, 0 = until disarmed) |
 | `0x82` | `DISARM` | — |
-| `0x83` | `SET_TARGETS` | `targets_version`, `seq`, `seq_total`, `count`, `tag[7] × count` |
+| `0x83` | `SET_TARGETS` | `targets_version` (2), `seq` (2), `seq_total` (2), `count` (1), `tag[7] × count` |
 | `0x84` | `GET_STATE` | —, answered with `HEARTBEAT` |
-| `0x85` | `TIME_SYNC` | `epoch` |
-| `0x86` | `GET_BACKLOG` | `after_msg_id`, `max_events` — "send me what I have not acknowledged" |
-| `0x7F` | `ACK` | `acked_msg_id`, `status` |
+| `0x85` | `TIME_SYNC` | `epoch` (4) |
+| `0x86` | `GET_BACKLOG` | `after_msg_id` (2), `max_events` (2) — "send me what I have not acknowledged" |
+| `0x7F` | `ACK` | `acked_msg_id` (2), `status` (1) |
 
 A 200-byte payload carries 27 tags, so a longer list is split with `seq`/`seq_total` and applied only
 once every part has arrived. Until then the node keeps running its previous list.
+
+**That 27 is a consequence, not a constant.** With the widths above, `SET_TARGETS`'s own header is
+2 + 2 + 2 + 1 = 7 bytes, leaving 193 for tags, and `193 ÷ 7 = 27`. The number written here before the
+widths were pinned and the number the widths produce agree, which is what makes these widths the
+right reading of the original intent rather than a fresh invention. Change a width and 27 changes
+with it.
 
 ## Delivery: push first, reconcile on a turn
 
