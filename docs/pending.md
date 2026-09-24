@@ -41,6 +41,20 @@ station will show a trap that is primed when it is not.
 **Fix**: a limit switch on a spare GPIO with an internal pull-up — the prototype's own comment says
 so. `wall_reached()` is the single function it lands in.
 
+### A release board that reboots while armed frees the animal in silence
+
+`trap_cycle_init()` always yields IDLE at rest, "regardless of whatever was in memory before", and
+the caller then commands the servo there. So a release board that loses power while genuinely armed —
+holding the net, possibly with an animal already caught but not yet reported — drives the servo back
+to rest on boot. **That is the same physical motion as firing.** The net opens, and nothing calls
+`mark_fired()` on that path, so no `FIRED` and no `CAPTURED` are ever sent.
+
+An animal released with nobody told. Found by reasoning, not measured — and it needs the mechanical
+latch anyway, since a latch would hold through the reboot instead of depending on a servo that
+forgets.
+
+**Fix**: the arm state has to survive a reboot (NVS), or the mechanism has to hold without power.
+
 ### There is no battery reading
 
 `HEARTBEAT.battery_mv` is reserved in the protocol, `wiring.md` picks GPIO34 through a divider, and
