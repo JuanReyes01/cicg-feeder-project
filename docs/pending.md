@@ -1,0 +1,121 @@
+# What is missing
+
+The bench demo works: a tag passes the antenna, the servo fires, and the capture appears on the
+station's page. This is the list of everything between that and a box that survives a season in
+Fusagasugá without anybody driving out to it.
+
+Ordered by what it costs to leave undone, not by effort.
+
+---
+
+## Blocks a field deployment
+
+### A node goes invisible after every power cut
+
+`msg_id` restarts at 1 on every node boot, and the station deduplicates uplinks by `msg_id`. After a
+restart the node's 1, 2, 3… collide with ids the station already holds, so every frame is discarded
+as a replay — while `/health` keeps reporting a healthy link and the page shows the trap as simply
+quiet.
+
+This is the worst shape a fault can take here: the interface looks fine. Measured on the bench, and
+worked around only by pointing the station at a fresh database.
+
+**Fix**: `HELLO` with `boot_count` at node start-up, which `docs/protocol/messages.md` already
+defines for exactly this, or persist the counter in NVS.
+
+### The servo holds the trap armed by stalling against its stop
+
+`design.md`'s own first open question. A servo pushing against its mechanical end draws stall current
+for as long as the trap is armed — hours or days. On a 4×AA pack that is not a deployment, it is a
+countdown.
+
+**Fix**: a mechanical latch that holds the trap without power. This is a build problem, not a
+firmware one, and everything else on this list is cheaper than it.
+
+### Nothing knows whether the arm actually reached the wall
+
+`wall_reached()` in the trap firmware is a placeholder: it returns true when the commanded sweep
+finishes, not when the arm meets the stop. An arm that jams halfway still reports `armed`, and the
+station will show a trap that is primed when it is not.
+
+**Fix**: a limit switch on a spare GPIO with an internal pull-up — the prototype's own comment says
+so. `wall_reached()` is the single function it lands in.
+
+### There is no battery reading
+
+`HEARTBEAT.battery_mv` is reserved in the protocol, `wiring.md` picks GPIO34 through a divider, and
+no firmware measures anything. The page shows `0 mV`.
+
+**Fix, in order**: a divider on the **cell**, before the 3→5 V booster — after it you read a flat 5 V
+until the pack dies. Then, ideally, an I²C fuel gauge: a LiPo's voltage is nearly flat from 80 % to
+20 % of charge, so a voltage reading is a poor gauge for a box nobody can check. Verify whether the
+Adalogger already carries one before buying anything.
+
+---
+
+## Blocks the study, not the hardware
+
+### The antenna only reports captures, not visits
+
+The RFID module reads every tag that passes, and today the node throws away everything that is not a
+target. `VISIT` (0x03) exists in the protocol and is not implemented.
+
+This is the difference between a trap that announces catches and a feeder that is a permanent
+observation instrument. The second is worth far more to the study, and the reads are already
+arriving — they are simply discarded.
+
+### Target lists are a `#define`
+
+`SET_TARGETS` (0x83) is not implemented on the node; the tag it hunts is compiled in. The station
+already has the whole operator side — the editor, the version reconciliation, the resend — and
+nothing at the other end to receive it.
+
+---
+
+## Operator-facing gaps
+
+All four are the same defect: **the station shows what arrived, not what a person needs to read.**
+
+| Today | Should be |
+|---|---|
+| `Batería: 3920 mV` | a percentage, and only once a fuel gauge makes one honest |
+| `Últ. contacto: 2026-09-23T14:02:11-05:00` | `hace 3 minutos` |
+| `armed` / `fired` / `idle` in English on a Spanish page | Spanish, like every other label |
+| `Trampa 11` | a place: `Comedero quebrada alta` |
+
+---
+
+## Recorded, deliberately unscheduled
+
+### A corrupt `station.db` bricks the boot
+
+`Store.__init__` runs before the app exists, so a corrupt database raises out of `build_app` with no
+`/health` to consult, and `Restart=always` loops every two seconds. A 300-trial single-bit-flip sweep
+on a realistic store put this at **2.7 %** of flips, against **1.7 %** that the rehydration guard now
+contains.
+
+Descoped by decision: this is over-investment for a prototype that has not been deployed. It becomes
+real the day a station lives on an SD card in the field, and `docs/requirements.md` already names SD
+corruption as the system's top hardware risk.
+
+### The reader's RX pin disagrees with the wiring document
+
+`wiring.md` says the module's TXD lands on GPIO27. During bring-up the wire moved to GPIO14 and the
+firmware follows it through a build flag. One of the two has to move.
+
+### Proof gaps left open by the station's own verification
+
+Recorded in `feeder-field-station/openspec/changes/field-station-p4/verify-report-*.md`. The code is
+correct in each case; what is missing is a test that would notice if it stopped being.
+
+---
+
+## The rule these mostly come back to
+
+Almost everything above is one defect wearing different clothes: **state that was true once,
+presented as true now.** A default standing in for a fact the system does not have — `idle` for a
+trap whose state was unreadable, `paired` for a peer that stopped answering, a capture reported
+because a packet was sent rather than acknowledged.
+
+The honest alternative always existed. For any fact on the screen, ask when it became true, and
+whether anything would notice if it stopped.
