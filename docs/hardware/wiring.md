@@ -148,9 +148,10 @@ Sits on the trap mechanism. Waits for its paired reader and moves the servo. Not
 | Signal | ESP32 | Note |
 |---|---|---|
 | Servo signal | **GPIO26** | Already the pin in `src/main.c` |
-| Arm button (bench) | GPIO32 | Existing prototype, internal pull-up |
-| Trigger button (bench) | GPIO33 | Existing prototype, internal pull-up |
-| AA pack voltage | **GPIO34** | ADC1 through a divider, so it can report it cannot fire |
+| Arm button | **GPIO33** | Internal pull-up, wired to GND. The person places the cord and presses it; the servo winds to its stop and holds |
+| ~~Trigger button~~ | ~~GPIO32~~ | Gone. A target tag read by the reader fires the trap now — there is nothing left for a person to press at fire time |
+| AA pack voltage | GPIO34 | ADC1 through a divider, so it can report it cannot fire. **Not wired yet** — see `docs/pending.md` |
+| Limit switch | — | Not wired. `wall_reached()` in `components/trap_cycle` is the one function it lands in; until then the firmware knows the sweep finished, not that the arm met the wall |
 | Status LED | GPIO2 | Onboard on most devkits |
 | Radio | — | ESP-NOW uses the ESP32's built-in 2.4 GHz radio; no module, no pins |
 

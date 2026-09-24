@@ -147,6 +147,7 @@ ESP-NOW encryption enabled. A release obeys nobody else.
 | `0xA2` | 2 → 1 | `FIRE_FAILED` | `fire_id`, `reason` — servo stalled, pack too low |
 | `0xA3` | 1 → 2 | `PING` | — |
 | `0xA4` | 2 → 1 | `RELEASE_STATE` | `state`, `pack_mv`, `last_fire_id` |
+| `0xA5` | 1 → 2 | `DISARM` | — — stand the trap down: release the servo without recording a capture. Distinct from `FIRE` because the resulting state differs (idle, not fired), and a trap that reports "disarmed" while still wound would be a lie |
 
 Rules:
 
