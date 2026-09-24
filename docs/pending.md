@@ -72,6 +72,19 @@ nothing at the other end to receive it.
 
 ---
 
+### The station discards the reason for a fault
+
+The node sends `FAULT` (0x05) with a `code` and a `detail` string — "servo stalled", "pack too low".
+`adapters/ingest.py` decodes both and passes neither: `Registry.fault(node_id, at)` takes no reason,
+stores none, and the page renders `Trampa 1 · FAULT` with nothing else.
+
+So the one message whose entire purpose is explaining what went wrong arrives complete and is thrown
+away one function short of the screen. Someone drives out to find out what a byte already said.
+
+**Fix**: carry `code` and `detail` onto the `Trap` and render them beside the state.
+
+---
+
 ## Operator-facing gaps
 
 All four are the same defect: **the station shows what arrived, not what a person needs to read.**
