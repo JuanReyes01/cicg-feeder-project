@@ -86,6 +86,25 @@ nothing at the other end to receive it.
 
 ---
 
+### A command the node refuses is retried forever
+
+The node cannot arm itself — a person has to place the cord — so an `ARM` downlink is answered with a
+`FAULT` (`ARM_REQUIRES_PRESENCE`) rather than left silently pending. That was the right half of the
+fix. The missing half: **answering a command with a fault does not cancel the command.**
+
+Measured on the bench: one `POST /arm` sent hours earlier produced nine `FAULT` rows and was still
+being resent. Each retry consumed an outbound frame, and with the budget as tight as it was, those
+retries starved `TIME_SYNC` completely — the node's RTC stayed `unset` for hours with the station
+sending nothing else. Clearing the command (a fresh database) made the clock sync land within
+seconds.
+
+Two gaps, one visible and one not:
+
+- The station keeps retrying something the node has **explicitly refused**. A fault that names the
+  command should cancel it.
+- There is no way to cancel a pending command from the interface at all, so an operator who issues a
+  command the node cannot satisfy has no way out.
+
 ### Raising the channel budget hangs the station
 
 The airtime budget is sized for LoRa: `CHANNEL_BUDGET_FRACTION / AIRTIME_PER_FRAME_S` ≈ **0.027
