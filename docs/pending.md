@@ -86,6 +86,23 @@ nothing at the other end to receive it.
 
 ---
 
+### A node's own clock confidence never reaches the screen
+
+The reader now has a real RTC and reports `clock_epoch` and `clock_source` honestly — `unset` when the
+chip has never been set, rather than dressing up a year-2000 reading. The station decodes both fields
+and stores them, and then **nothing ever reads them back**: `clock_source` appears exactly once in the
+whole station, in `payloads.py`, where it is parsed.
+
+So the page's amber "clock unconfirmed" banner is driven only by `/health`'s own `clock_trust` — the
+*station's* NTP state. A node can have a perfect clock, or none at all, and the interface cannot tell
+you which.
+
+Found by checking, not assumed: the brief that ordered the RTC work claimed this banner would clear
+on its own once the node's clock was good. It will not.
+
+**Fix**: carry `clock_source` onto the `Trap` and show it, the same way `state_may_be_stale` already
+marks a reading whose freshness is in doubt.
+
 ### The station discards the reason for a fault
 
 The node sends `FAULT` (0x05) with a `code` and a `detail` string — "servo stalled", "pack too low".

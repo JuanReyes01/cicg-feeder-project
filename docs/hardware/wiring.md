@@ -82,9 +82,9 @@ Two mistakes produced it, and both are worth remembering:
 What actually made P0 work: passing the tag far enough into the coil, and reading the byte count
 from the frame instead of assuming seven.
 | SD SCK / MISO / MOSI | **18 / 19 / 23** | VSPI |
-| SD CS | **GPIO5** | The wing's CS trace is cut and rerouted here |
-| RTC SDA / SCL | **21 / 22** | PCF8523 at 0x68 |
-| RTC INT | **GPIO4** | Optional today; RTC-capable, for the future timer wake |
+| SD CS | **GPIO33** | The Adalogger FeatherWing's own ESP32 routing — no trace cut. On the wing's silkscreen this is the pin labelled `10~` (Feather/Atmel numbering); it carries CS whatever the host board calls it |
+| RTC SDA / SCL | **21 / 22** | PCF8523 at 0x68. The wing carries its own 10 kΩ pull-ups |
+| RTC INT | — | Not wired. The wing jumpers it to its pin `5`, and we only read the time — no alarms. It must **not** go to GPIO4, which the RFID module's LED already holds |
 | LoRa CS / RST / DIO0 | *reserved:* 17 / 16 / 13 | Not wired in the prototype; kept free for P5 |
 | Cell voltage | **GPIO34** | ADC1 through a divider — **ADC2 is unusable while Wi-Fi is on** |
 
