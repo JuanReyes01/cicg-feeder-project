@@ -86,6 +86,28 @@ nothing at the other end to receive it.
 
 ---
 
+### Raising the channel budget hangs the station
+
+The airtime budget is sized for LoRa: `CHANNEL_BUDGET_FRACTION / AIRTIME_PER_FRAME_S` ≈ **0.027
+frames/s**, the 1 % occupancy that protects a battery. On a USB cable, where airtime costs nothing,
+the right value is far higher — and `--channel-budget-frames-per-s 20` **hangs the station**.
+Measured: the process stays alive, uvicorn reports startup, one `/health` succeeds, and then nothing
+responds and no event is ingested again. Back at the default it is immediately healthy.
+
+The token bucket is mutated under `registry_lock`. With tokens always available the scheduler loop
+stops waiting and spins holding that lock, starving the HTTP handlers and the ingest path. So the
+budget is not only an airtime control — it is silently the scheduler's throttle, and nothing says so.
+
+It bites exactly where it hurts: a cable-connected station, or a faster radio, is precisely the case
+where you would raise it.
+
+**Consequence today**: `TIME_SYNC` cannot reach the node. At the default budget the three round-robin
+categories give it a turn roughly every two minutes and it has not landed in several; raising the
+budget to compensate hangs the station. The reader's new RTC therefore stays honestly `unset`.
+
+**Fix**: pace the loop on its own clock, not on token availability — the budget should decide what
+may be *sent*, never how often the loop runs.
+
 ### A node's own clock confidence never reaches the screen
 
 The reader now has a real RTC and reports `clock_epoch` and `clock_source` honestly — `unset` when the
