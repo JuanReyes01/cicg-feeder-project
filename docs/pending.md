@@ -115,24 +115,35 @@ nothing at the other end to receive it.
 
 ---
 
-### A command the node refuses is retried forever
+### ~~A command the node refuses is retried forever~~ Fixed 2026-09-25
 
-The node cannot arm itself — a person has to place the cord — so an `ARM` downlink is answered with a
-`FAULT` (`ARM_REQUIRES_PRESENCE`) rather than left silently pending. That was the right half of the
-fix. The missing half: **answering a command with a fault does not cancel the command.**
+The node cannot arm itself — a person has to place the cord — so an `ARM` downlink was answered with a
+`FAULT` (`ARM_REQUIRES_PRESENCE`) rather than left silently pending. That was the right half of an
+earlier fix. The missing half — **answering a command with a fault did not cancel the command** — is
+closed: `Registry.fault()` now takes the wire `code`, and cancels `pending_command` when
+`domain/commands.py::FAULT_CODE_REFUSES` names it as the kind that code refuses (today, one entry:
+`ARM_REQUIRES_PRESENCE` → `ARM`). The rule is general, not an `ARM` special case — the next fault code
+that names a command extends the same dict. `messages.md` itself does not number `FAULT.code` at all, so
+this correlation is only as reliable as that one firmware-only convention; an unrecognised code cancels
+nothing, the conservative default.
 
-Measured on the bench: one `POST /arm` sent hours earlier produced nine `FAULT` rows and was still
-being resent. Each retry consumed an outbound frame, and with the budget as tight as it was, those
-retries starved `TIME_SYNC` completely — the node's RTC stayed `unset` for hours with the station
-sending nothing else. Clearing the command (a fresh database) made the clock sync land within
-seconds.
+The second gap — **no way to cancel a pending command from the interface at all** — is also closed:
+`POST /api/traps/{node_id}/cancel`, unconditional, for a command the node never answers at all (not
+confirmed, not refused). Survives a restart too: an operator's cancel now has its own place in the
+rehydration race, so a restart cannot silently reinstate a command the operator already cancelled.
 
-Two gaps, one visible and one not:
+The remote `Armar` affordance is gone with it, not patched: arming a trap means a person placing the
+cord over the mechanism, and no downlink can do that — settled by the hardware, and this project's
+answer to `docs/protocol/messages.md`'s open question 3 ("can a fired trap be re-armed remotely, or does
+the mechanism always need a person") — no. That document is out of this fix's reach to edit directly;
+whoever next touches it should mark question 3 answered, the same way question 2 already reads.
+`POST /api/traps/{node_id}/arm` is gone; `Registry.command_arm`/`OPERATOR_ARM` are kept, deliberately,
+only so a station booting against a database from before this change still makes sense of a
+pre-existing row instead of crashing or losing it.
 
-- The station keeps retrying something the node has **explicitly refused**. A fault that names the
-  command should cancel it.
-- There is no way to cancel a pending command from the interface at all, so an operator who issues a
-  command the node cannot satisfy has no way out.
+One thing this fix does **not** touch: `Registry.fault()` still discards `detail`, and a `code` that
+does cancel a command is never stored anywhere a person can read — "The station discards the reason for
+a fault", below, is unaffected, still open, still its own fix.
 
 ### Raising the channel budget hangs the station
 
