@@ -289,6 +289,30 @@ Descoped by decision: this is over-investment for a prototype that has not been 
 real the day a station lives on an SD card in the field, and `docs/requirements.md` already names SD
 corruption as the system's top hardware risk.
 
+### `pio test` reports PASSED on a stale binary
+
+Not a defect in this project, but it changes how its tests must be run, and it caught three
+different people — two agents and me — on 2026-09-26 alone.
+
+PlatformIO's SCons cache sometimes reuses an existing `.pio/build/native` binary instead of
+rebuilding after a source change. There is no error and no warning: the run prints a full,
+green summary with an **out-of-date test count**. On that day it reported 219 when the true
+count was 227, and later reported a failure at one build-flag value that a clean rebuild
+showed passing twice in a row.
+
+Two consequences worth holding on to:
+
+- **A test count is evidence only if the build directory was removed first.** `rm -rf
+  .pio/build/native && pio test -e native`. A count that changes when you delete the cache
+  was never real.
+- **A sudden drop in the reported total is the tell.** 250 falling to 235 is not fifteen tests
+  disappearing; it is a partial or stale run. Treat any count that moves without a
+  corresponding source change as the tool talking, not the code.
+
+This project leans on its tests harder than most — every slice here is verified by them and by
+mutation-testing them. A runner that can silently report green on yesterday's binary is the one
+tool failure that could invalidate all of it at once.
+
 ### The reader's RX pin disagrees with the wiring document
 
 `wiring.md` says the module's TXD lands on GPIO27. During bring-up the wire moved to GPIO14 and the
