@@ -249,6 +249,24 @@ and firmware small enough to be obviously correct.
 2. **The radio carries events, never raw readings.** A feeding animal produces dozens of reads per
    visit; the node collapses them into one visit event. The raw record stays on the SD card, which
    remains the source of truth. Section 2.3 is why.
+
+   **Amended 2026-09-26 — the node no longer collapses anything.** This ruling was made to fit LoRa,
+   where a visit costs 0.37 s of airtime and sending thirty reads for one hummingbird is impossible.
+   The deployment is not LoRa: Wi-Fi reaches every feeder, and the bench link is a USB cable where a
+   frame costs 4 ms. The constraint that justified aggregating is gone, so the node reports **every
+   read**, and computing visits from them belongs to the analysis application on the computer.
+
+   The reason that is the right place, and not merely the affordable one: **the gap that ends a visit
+   is a biological parameter, not a firmware constant.** Twenty seconds of silence may end a visit
+   for one species and not another, and nobody knows the right value yet. Buried in an ESP32,
+   changing it means reflashing feeders in the field; in the analysis application, it can be tried
+   several ways against the same data.
+
+   No new message is needed. A single read is a `VISIT` with `duration_s = 0` and `read_count = 1`,
+   so the protocol and the station's schema are unchanged. If the client ever moves beyond Wi-Fi
+   range (R1) and LoRa returns, the **same message** starts carrying real durations and counts again:
+   aggregation becomes what it should always have been — a transport optimisation that lives wherever
+   bandwidth is scarce, and nowhere else.
 3. **The SD card is the buffer, not just the archive.** Events are pushed as they happen, and what
    the station has not acknowledged stays on the card behind a cursor. A node that spends three
    hours unreachable sends its backlog afterwards; nothing is lost because the radio was down.

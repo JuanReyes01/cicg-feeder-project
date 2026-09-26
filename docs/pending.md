@@ -69,6 +69,35 @@ Adalogger already carries one before buying anything.
 
 ## Blocks the study, not the hardware
 
+### The station has one kind of storage and needs two
+
+Decided 2026-09-26, not yet built. The study wants two things: **which specimens approach and for how
+long**, and **a trap that fires on a specimen of interest**. Those are different kinds of data and
+today the station only has room for one of them.
+
+**Observations are immutable** and already fit: a read, a capture, a fault — every one is a row in
+the append-only `event` log, which is exactly right and should not change.
+
+**Specimens are mutable reference data and do not fit at all.** An animal has a tag, a species,
+perhaps a band number and a capture history, and a reason the study wants it. None of that is an
+observation, and putting a mutable roster inside an append-only log is how the log stops being one.
+It needs its own table.
+
+Two consequences worth holding on to:
+
+- **The roster grows from the data.** Because every read is recorded, not only the targets, the first
+  appearance of an unknown tag *is* a new specimen — not yet of interest, but known. Nothing has to
+  be pre-registered.
+- **"Of interest" is a flag on the specimen, not a list per feeder** (`messages.md` open question 2,
+  now answered). That changes the interface: instead of typing hex strings into each trap, an
+  operator manages a roster and marks who is wanted. It also dissolves the 81-tag-per-trap ceiling
+  into a selection over a roster rather than a list somebody types.
+
+**Analysis shapes should be views, not tables.** A `visits` view over the event log cannot disagree
+with its source, because there is no second copy. Materialising it would create two representations
+of one fact — the defect this project has chased six times. A handful of feeders will not outrun a
+view; if one ever does, materialise it then, with evidence.
+
 ### The antenna only reports captures, not visits
 
 The RFID module reads every tag that passes, and today the node throws away everything that is not a

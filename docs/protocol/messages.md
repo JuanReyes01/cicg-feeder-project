@@ -165,7 +165,7 @@ Rules:
 | # | Question |
 |---|----------|
 | 1 | Do frames need encryption and authentication? ESP-NOW offers it for up to 7 peers by default; LoRa needs it built in. Who could plausibly interfere at the site? |
-| 2 | Are target lists per trap or shared by the whole network? This decides whether `SET_TARGETS` is ever broadcast. |
+| ~~2~~ | ~~Are target lists per trap or shared by the whole network?~~ **Answered 2026-09-26: shared by the whole network.** The study decides which animals are of interest, not the feeder — an animal worth catching is worth catching wherever it lands. `SET_TARGETS` may therefore be broadcast. Note this does not change R3's per-trap versioning: the list is one, the *confirmation* stays per trap, so the existing version reconciliation works untouched. |
 | 3 | Can a fired trap be re-armed remotely, or does the mechanism always need a person? |
 | 4 | What is the heartbeat interval? It sets how fast the UI notices a dead node, and it costs airtime on a shared channel. |
 | 5 | Does the station need to reach nodes through another node (relaying), and if so, does the frame need a hop count and a route field in v1? |
