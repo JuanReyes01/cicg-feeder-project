@@ -10,6 +10,29 @@ Ordered by what it costs to leave undone, not by effort.
 
 ## Blocks a field deployment
 
+### Anything on the Wi-Fi can impersonate a trap
+
+Added 2026-09-26, when the station gained `--transport network` so nodes can dial in over the
+site's Wi-Fi instead of a USB cable.
+
+A connection's identity is whatever `node_id` its first frame claims, and nothing checks it. So any
+device on the same network can open a socket, send one well-formed frame claiming to be trap 1, and
+**displace the real trap 1** — taking over its outbound routing slot. Every frame is plaintext, so
+the traffic is also readable and forgeable by anything that can see it.
+
+The trust itself is not new: `adapters/ingest.py` has always believed a frame's `node_id`, on every
+transport. What changed is **reach**. Yesterday an attacker needed to unplug a USB cable at the
+feeder. Today they need to be on the Wi-Fi.
+
+`docs/protocol/messages.md`'s open question 1 — *"Do frames need encryption and authentication?
+Who could plausibly interfere at the site?"* — has been open since the protocol was drafted. It is
+now the question that gates putting traps on a shared network, and its second half is the one only
+the client can answer.
+
+**Fix**: depends entirely on that answer. If the network is trusted, record that as a decision and
+move on. If it is not, the frame needs authentication, and the honest place for it is the protocol,
+not the gateway.
+
 ### A node goes invisible after every power cut
 
 `msg_id` restarts at 1 on every node boot, and the station deduplicates uplinks by `msg_id`. After a
