@@ -160,8 +160,14 @@ A `CAPTURED` message never waits for a turn.
 
 ## The trigger link, device 1 ↔ device 2
 
-Same frame, different rules. One reader is paired with exactly one release, by MAC address, with
-ESP-NOW encryption enabled. A release obeys nobody else.
+Same frame, different rules. One reader is paired with exactly one release, by MAC address. A release
+obeys nobody else.
+
+**Correction, 2026-09-26.** This paragraph previously said "with ESP-NOW encryption enabled". It was
+never true: `components/trigger_link/trigger_link.c` sets `info.encrypt = false`, and its own comment
+says pairing and encryption "come next in P1". The firmware was honest; this document described the
+intended field version in the present tense and so claimed a protection that does not exist. Open
+question 1 below now records the decision not to add it.
 
 | Type | Direction | Name | Payload |
 |------|-----------|------|---------|
@@ -187,7 +193,7 @@ Rules:
 
 | # | Question |
 |---|----------|
-| 1 | Do frames need encryption and authentication? ESP-NOW offers it for up to 7 peers by default; LoRa needs it built in. Who could plausibly interfere at the site? |
+| ~~1~~ | ~~Do frames need encryption and authentication?~~ **Answered 2026-09-26: no, and deliberately.** The client's judgement, asked directly: the payload is public hummingbird observation data, and the site's network is a private Starlink link carrying about four of the study team's computers and their phones. Spending weeks on cryptography against an adversary who does not exist would be effort taken from the servo that still stalls on a weak cell. Three things this decision does **not** cover, recorded so nobody has to rediscover them: the trigger link is unauthenticated, so anything within ESP-NOW range (metres, at the site, with an ESP32 in hand) could forge a `FIRE` and spring a trap — the payload is public but the command is an actuator; the station link is unauthenticated too, so anything on the Wi-Fi can claim a `node_id` and displace the real trap holding it (`docs/pending.md`); and neither link is encrypted, so the traffic is readable. **What would reverse this**: the network stops being small and known, or a trap guards something worth springing. |
 | ~~2~~ | ~~Are target lists per trap or shared by the whole network?~~ **Answered 2026-09-26: shared by the whole network.** The study decides which animals are of interest, not the feeder — an animal worth catching is worth catching wherever it lands. `SET_TARGETS` may therefore be broadcast. Note this does not change R3's per-trap versioning: the list is one, the *confirmation* stays per trap, so the existing version reconciliation works untouched. |
 | 3 | Can a fired trap be re-armed remotely, or does the mechanism always need a person? |
 | 4 | What is the heartbeat interval? It sets how fast the UI notices a dead node, and it costs airtime on a shared channel. |
