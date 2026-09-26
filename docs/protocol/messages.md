@@ -61,9 +61,32 @@ implementation that picks its own width produces frames the other side silently 
 | `0x03` | `VISIT` | `tag[7]`, `start_epoch` (4), `duration_s` (2), `read_count` (2) |
 | `0x04` | `CAPTURED` | `tag[7]`, `epoch` (4), `state_after` (1) |
 | `0x05` | `FAULT` | `code` (1), `detail` (the remainder of the payload) — reader silent, servo stalled, SD failure, clock unset |
+| `0x06` | `READS` | `count` (1), `clock_trusted` (1), then `count` × [`tag[7]`, `epoch` (4)] — a batch of individual reads, each keeping its own tag and time |
 | `0x7F` | `ACK` | `acked_msg_id` (2), `status` (1) |
 
 `state`: 0 idle, 1 armed, 2 fired, 3 fault. `clock_source`: 0 unset, 1 RTC.
+
+**`READS` (0x06), added 2026-09-26.** The node reports every tag it reads, not only the ones on the
+target list, and it does **not** aggregate them into visits — see `design.md` 3.2's amendment for why
+that ruling was reversed. A feeding animal produces dozens of reads in seconds, so one frame per read
+would spend a 9-byte header on 11 bytes of content; a batch spends it once on up to 17.
+
+**Batching is transport, not interpretation.** Every read keeps its own tag and its own epoch: the
+batch is unpacked back into individual rows at the station and nothing is collapsed. Computing visits
+from those rows belongs to the analysis application, where the gap that ends a visit can be a
+parameter somebody tries several ways — not a constant buried in a feeder that has to be reflashed in
+the field to change it.
+
+Flush on **17 reads or 3 seconds, whichever comes first**, and also whenever `clock_trusted` would
+change mid-batch, so the flag always describes every read it covers.
+
+`clock_trusted` is one byte for the whole batch rather than a bit per read, because the clock cannot
+change state inside a window the node flushes on. It has to exist at all because `epoch = 0` is
+ambiguous in a binary payload — it is also a real midnight in 1970 — and the SD record's answer (an
+empty field) has no equivalent here. Trust is never inferred from the epoch's value, on either side.
+
+The SD record is **not** batched: every read is written and `fsync`'d immediately. A power cut with a
+half-full batch costs the transmission, never the record.
 
 **Where these widths came from, and what it means for the firmware.** The station implemented these
 decoders first (`feeder-field-station`, `domain/payloads.py`), and the widths above were chosen
