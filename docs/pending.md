@@ -55,6 +55,31 @@ forgets.
 
 **Fix**: the arm state has to survive a reboot (NVS), or the mechanism has to hold without power.
 
+### The prototype runs on jumpers, and a loose one fails silently
+
+Measured 2026-09-26. The reader stopped parsing tags entirely while every check a person
+would think to run came back clean: the RFID module's own LED blinked on every pass, the data
+wire had continuity end to end, and the module's ground had continuity to the ESP32's. The node
+was receiving bytes on GPIO14 the whole time — they were simply garbage, a flood of `00` with
+occasional `FF`, and `tags so far: 0` after thousands of LED edges.
+
+The line measured **0.87 V at rest**. A serial line idles *high*; a line sitting near ground
+makes the UART see a permanent start bit, which is exactly the byte pattern observed. The cause
+was a **loose connection**, fixed by reseating the jumpers — nothing was on the wrong pin.
+
+Two things worth keeping:
+
+- **Continuity is not contact quality.** A multimeter's continuity test passes through a
+  marginal joint: it answers "is there a path", not "is there a good path". The idle-level
+  measurement is what found this, and `wiring.md` already prescribes it.
+- **The failure is invisible from every indicator.** The module looked alive because its LED is
+  driven independently of its serial output, so the one thing an operator can see kept saying
+  "working". Nothing upstream reported a fault — the station showed a quiet, healthy trap.
+
+**Fix**: soldered or crimped connections with strain relief before a box goes outside. On the
+bench this costs a morning; in Fusagasugá it costs a season of reads that were never recorded,
+with a node that looks fine the whole time.
+
 ### There is no battery reading
 
 `HEARTBEAT.battery_mv` is reserved in the protocol, `wiring.md` picks GPIO34 through a divider, and
