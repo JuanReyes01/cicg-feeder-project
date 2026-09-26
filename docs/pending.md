@@ -94,34 +94,40 @@ Adalogger already carries one before buying anything.
 
 ## Blocks the study, not the hardware
 
-### The station has one kind of storage and needs two
+### ~~The station has one kind of storage and needs two~~ Station half built 2026-09-26
 
-Decided 2026-09-26, not yet built. The study wants two things: **which specimens approach and for how
-long**, and **a trap that fires on a specimen of interest**. Those are different kinds of data and
-today the station only has room for one of them.
+Decided 2026-09-26, built the station side the same day. The study wants two things: **which
+specimens approach and for how long**, and **a trap that fires on a specimen of interest**. Those are
+different kinds of data and the station used to only have room for one of them.
 
 **Observations are immutable** and already fit: a read, a capture, a fault — every one is a row in
-the append-only `event` log, which is exactly right and should not change.
+the append-only `event` log, unchanged by this fix.
 
-**Specimens are mutable reference data and do not fit at all.** An animal has a tag, a species,
-perhaps a band number and a capture history, and a reason the study wants it. None of that is an
-observation, and putting a mutable roster inside an append-only log is how the log stops being one.
-It needs its own table.
+**Specimens are mutable reference data and now have their own table.** `adapters/store.py`'s
+`specimen` table holds `tag`, `species`, `band_number`, `of_interest` — nothing else; `pending.md`'s
+own instruction to keep the set small and obvious is why no wider taxonomy exists. Added as
+`SCHEMA_VERSION` 2, migrated in place: a station opened against a database a schema-version-1 station
+already wrote real rows into backfills the roster once from every tag `event` already held, gated on
+the stored version so it never re-scans the log on every later boot.
 
-Two consequences worth holding on to:
+Two consequences, both built exactly as decided:
 
-- **The roster grows from the data.** Because every read is recorded, not only the targets, the first
-  appearance of an unknown tag *is* a new specimen — not yet of interest, but known. Nothing has to
-  be pre-registered.
+- **The roster grows from the data.** `Store.append`/`append_batch` insert an `INSERT OR IGNORE` row
+  for any event carrying a tag, inside the very same transaction the event itself commits in — one
+  fsync, not two, and no window where a read is durable but the roster has not noticed. The first
+  appearance of an unknown tag *is* a new specimen, not yet of interest, exactly as decided. Nothing
+  has to be pre-registered, and nothing can be pre-registered through the edit route either: `PATCH
+  /api/specimens/{tag}` 404s on a tag the antenna has never produced.
 - **"Of interest" is a flag on the specimen, not a list per feeder** (`messages.md` open question 2,
-  now answered). That changes the interface: instead of typing hex strings into each trap, an
-  operator manages a roster and marks who is wanted. It also dissolves the 81-tag-per-trap ceiling
-  into a selection over a roster rather than a list somebody types.
+  answered 2026-09-26). `GET`/`PATCH /api/specimens` are the new interface: an operator manages the
+  roster and marks who is wanted, in Spanish, 44px targets, no build step — the per-trap hex textarea
+  is gone from the page. See "Target lists are a `#define`" below for how a mark reaches a trap.
 
-**Analysis shapes should be views, not tables.** A `visits` view over the event log cannot disagree
-with its source, because there is no second copy. Materialising it would create two representations
-of one fact — the defect this project has chased six times. A handful of feeders will not outrun a
-view; if one ever does, materialise it then, with evidence.
+**Analysis shapes stayed views, not tables.** `times_seen`/`last_seen` are `specimen_activity`, a real
+SQL `VIEW` over `event`, never columns on `specimen` — a denormalised pair of columns here would have
+been "the rule these mostly come back to" (bottom of this file) all over again, so it is guarded by a
+test that fails if a stored count is ever substituted for the live query
+(`tests/adapters/test_specimens.py::test_last_seen_tracks_a_new_event_with_no_update_to_the_specimen_row`).
 
 ### The antenna only reports captures, not visits
 
@@ -134,9 +140,21 @@ arriving — they are simply discarded.
 
 ### Target lists are a `#define`
 
-`SET_TARGETS` (0x83) is not implemented on the node; the tag it hunts is compiled in. The station
-already has the whole operator side — the editor, the version reconciliation, the resend — and
-nothing at the other end to receive it.
+`SET_TARGETS` (0x83) was not implemented on the node as of the last check from this side; the
+firmware half is another agent's work, in progress in parallel, and this note cannot say whether it
+has landed — check `feeder-node-firmware` directly rather than trusting this line.
+
+What changed on the station side 2026-09-26 (previous section): the "operator side" this line used to
+describe was one hex textarea per trap. It is now a shared specimen roster — `messages.md`'s open
+question 2, answered the same day: target lists are shared by the whole network, so marking one
+specimen wanted recomputes the full list and pushes it to *every* trap the station has ever heard
+from, not one at a time. R3 (`messages.md`) is unchanged by this: the list is one, but the *version
+reconciliation and resend stay exactly as per-trap as before* — `adapters/command_sender.py` still
+reads back one trap's own stored tags and sends one trap its own chunked frames, called once per
+known trap instead of once for an operator's single edit. Until a node actually applies what it
+receives, every frame this sends is still correct-and-unconfirmed, never correct-and-delivered — the
+same honest distance `adapters/command_sender.py`'s own docstring already names for the wire it has
+no firmware to be proven against yet.
 
 ---
 
