@@ -24,6 +24,13 @@ The trigger link's catalogue is small, and lives in its own section at the end.
 
 - **Transport agnostic.** The same frames travel over ESP-NOW on the bench and LoRa in the field.
   Nothing here assumes a transport beyond a maximum frame size.
+- **Over Wi-Fi, the node dials the station on TCP port 8765.** Pinned here 2026-09-26 because it has
+  to be pinned *somewhere*: the firmware and the station implemented this transport in parallel, each
+  read "transport agnostic" as licence to pick a port, and chose 5555 and 8765 respectively. Neither
+  was wrong and neither could connect. A port is not a transport detail when two implementations have
+  to agree on it. The node connects out and the station listens, so the station needs no knowledge of
+  node addresses and nothing breaks when a node's lease changes. COBS framing applies exactly as it
+  does on the serial line — TCP is a byte stream with no delimiters either.
 - **Small.** A frame fits in 250 bytes, the ESP-NOW v1 limit and a sane LoRa payload.
 - **Events, not readings.** Raw readings never cross this protocol. Visits and captures do.
 - **Every message is acknowledged.** The sender retries until it sees an ACK or gives up loudly.
