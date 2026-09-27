@@ -252,15 +252,17 @@ whether the Adalogger already carries one before buying anything.
 
 ### The node's SD card is not in the format the analysis pipeline ingests
 
-**`design.md` records this requirement as already met, in five places, and it is false in every
-dimension.** Recorded here 2026-09-27, having never been recorded anywhere. This is the more
-dangerous direction of the defect at the bottom of this file: not work listed as missing, but work
-listed as done.
+**`design.md` recorded this requirement as already met, in five places, and it was false in every
+dimension.** Recorded here 2026-09-27, having never been recorded anywhere; the five `design.md`
+sentences were corrected later the same day, and the decision they assumed had already been made
+still has not been. This is the more dangerous direction of the defect at the bottom of this file: not
+work listed as missing, but work listed as done.
 
 `design.md` §3.7 names exactly two contracts. The first is the wire protocol. The second is the raw
-file format between the node and `feeder-analysis`, and §3.7 says of it: *"The node does not invent a
-format: it writes the CSV layout the analysis app already ingests."* It does invent one, deliberately
-and with a sixty-line argument. Side by side:
+file format between the node and `feeder-analysis`, and §3.7 said of it, until that sentence was
+struck and answered in place on 2026-09-27: *"The node does not invent a format: it writes the CSV
+layout the analysis app already ingests and validates against the legacy pipeline."* It does invent
+one, deliberately and with a sixty-line argument. Side by side:
 
 | | what the node writes | what the ingest spec requires |
 |---|---|---|
@@ -286,7 +288,7 @@ sentences in `design.md` say the decision was never needed.
 
 What the claim costs, which is why this sits in this section rather than lower: **P2 is the phase
 that gates retiring the Feathers** (*"no Feather comes out of a feeder until this firmware writes
-files the pipeline accepts"*), its "Done when" reads *"readings land on the SD card in the ingest
+files the pipeline accepts"*), its "Done when" read *"readings land on the SD card in the ingest
 format"*, R8 states the CSV layout is inherited rather than invented, and §4.1 nominates
 `feeder-analysis`'s parity gate as the acceptance test. Read as written, one of three things happens:
 somebody declares P2 done and pulls a Feather; or somebody spends the multi-day parity run diffing
@@ -310,9 +312,13 @@ contract has never been told the other end changed hands.
 3. **The ingest spec grows a third raw convention** — it already carries two (`rfid/` and `backup/`),
    so this is a known shape of change there rather than a new one.
 
-Until that is decided and R8, §3.7, P2 and §4.1 are corrected **together** — they are one claim in
-five places — the honest statement is that the node's card is not yet the scientific record the
-pipeline ingests, and no Feather can be retired on the strength of it.
+**The five places were corrected on 2026-09-27. The decision was not.** R8, §3.7, P2's "Done when",
+§4.1 and `design.md`'s new open question 8 all now say the two ends diverge and point at the table
+above, so every `design.md` sentence quoted in this entry is quoted as it read *before* that date —
+which is the only way a quotation stays checkable once its source has been amended in place. What has
+not moved is the thing that gates the work: nobody has decided which side of the contract changes.
+Until that is decided, the honest statement is that the node's card is not yet the scientific record
+the pipeline ingests, and no Feather can be retired on the strength of it.
 
 ### ~~The station has one kind of storage and needs two~~ Station half built 2026-09-26
 
@@ -324,8 +330,12 @@ different kinds of data and the station used to only have room for one of them.
 the append-only `event` log, unchanged by this fix.
 
 **Specimens are mutable reference data and now have their own table.** `adapters/store.py`'s
-`specimen` table holds `tag`, `species`, `band_number`, `of_interest` — nothing else; `pending.md`'s
-own instruction to keep the set small and obvious is why no wider taxonomy exists. Added as
+`specimen` table holds `tag`, `species`, `band_number`, `of_interest` — nothing else. The instruction,
+written out here because `adapters/store.py`'s `_SPECIMEN_EDITABLE_FIELDS` quotes it from this file, and
+until 2026-09-27 this file only referred to it without ever stating it:
+**keep the set small and obvious; do not invent a taxonomy.**
+A station that grows a field per question somebody asks once ends up with an operator form nobody fills
+in honestly, and the study's real taxonomy lives in `feeder-analysis`, not here. Added as
 `SCHEMA_VERSION` 2, migrated in place: a station opened against a database a schema-version-1 station
 already wrote real rows into backfills the roster once from every tag `event` already held, gated on
 the stored version so it never re-scans the log on every later boot.
@@ -377,12 +387,18 @@ That is the difference this entry was asking for: the feeder is now a permanent 
 instrument, not only a trap that announces catches. `VISIT` (0x03) as a distinct per-read message
 stayed unimplemented and is not needed — `READS` carries the same information in fewer frames.
 
-**What this reversed, and why — because three documents currently tell three stories about it.**
-`messages.md` states as a principle that *"raw readings never cross this protocol. Visits and captures
-do."* `design.md` §2.3 says the same, and ruling 2's own amendment goes further: *"No new message is
-needed. A single read is a `VISIT` with `duration_s = 0`."* `READS` (0x06) is a new message, it
-carries raw readings, it is in the uplink catalogue, and it is what the study's analysis now rests on.
-The principle was not wrong — it was **conditional on the transport**, and never said so. It was
+**What this reversed, and why — because until 2026-09-27 three documents told three stories about it.**
+`messages.md` stated as a principle that *"**Events, not readings.** Raw readings never cross this
+protocol. Visits and captures do."* `design.md` §2.3 said the same, and ruling 2's own amendment went
+further: *"No new message is needed. A single read is a `VISIT` with `duration_s = 0` and
+`read_count = 1`, so the protocol and the station's schema are unchanged."* All three are amended or
+struck in place as of 2026-09-27, each with its own dated correction, so the quotations here are of
+what those sentences said and not of what their documents say now — they are kept because the argument
+below is the reason the sentences moved, and deleting them would leave the reversal unexplained.
+
+`READS` (0x06) is a new message, it carries raw readings, it is in the uplink catalogue, and it is what
+the study's analysis now rests on. The principle was not wrong — it was **conditional on the
+transport**, and never said so. It was
 argued from LoRa airtime: a 1 % occupancy budget, ≈0.027 frames per second, where per-read frames are
 unaffordable. The link is now a USB cable behind a gateway ESP32 at ≈230.4 frames per second, and the
 same arithmetic gives the opposite answer. What survives is the half that was about the record rather
@@ -393,6 +409,12 @@ invites: an engineer reads the principle, sees the catalogue contradicting it, a
 `ARM.expires_epoch` shape again.
 
 ### ~~Target lists are a `#define`~~ Node half built 2026-09-27
+
+The gap as this entry stated it, restored verbatim because `components/target_list`'s own host suite
+cites the sentence as the regression it tests (`test/test_target_list/test_target_list.c`):
+*"`SET_TARGETS` (0x83) is not implemented on the node; the tag it hunts is compiled in."*
+It was dropped when this entry was rewritten for the fix, which left a test citing a document that no
+longer contained its stated reason for existing.
 
 **The node half landed 2026-09-27.** `SET_TARGETS` (0x83) is implemented in
 `components/target_list` — `seq`/`seq_total` reassembly, applied only on a complete set, and persisted
@@ -729,10 +751,21 @@ a build flag: the gateway and its cable are the architecture, and the environmen
 is the knowledge that the *channel* argument never applied to this build — so if the cable ever has to
 go, it goes by re-deciding the uplink, not by somebody noticing a missing `build_flags` line.
 
-### The reader's RX pin disagrees with the wiring document
+### ~~The reader's RX pin disagrees with the wiring document~~ Closed by `wiring.md` 2026-09-27
 
-`wiring.md` says the module's TXD lands on GPIO27. During bring-up the wire moved to GPIO14 and the
-firmware follows it through a build flag. One of the two has to move.
+This entry read: *"`wiring.md` says the module's TXD lands on GPIO27. During bring-up the wire moved to
+GPIO14 and the firmware follows it through a build flag. One of the two has to move."* The document
+moved. `wiring.md`'s pinout row now reads **GPIO14**, and it carries a dated section of its own — "The
+wire is on GPIO14" — for why: `-DREADER_RX_GPIO=14` is set by the live `[env:trap]` and by every other
+flashed environment, and GPIO27 survives only as `apps/reader/main.c`'s compiled-in default, which the
+unflagged `[env:reader]` falls through to.
+
+Left standing, this entry was its own closing rule aimed at another document: it quoted `wiring.md`
+saying GPIO27 after `wiring.md` had stopped saying it, and it asked for a disagreement to be resolved
+that no longer existed. The cheap way to resolve the disagreement it described is to move the *wire*
+back to the pin nothing flashed compiles for — a silent failure in both directions, since the module's
+LED still blinks and the station still shows a healthy trap. Both ends agree now, and the history is
+worth keeping only as the reason the pinout row names the build flag instead of a bare pin number.
 
 ### Proof gaps left open by the station's own verification
 
