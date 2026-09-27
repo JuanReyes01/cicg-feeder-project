@@ -10,28 +10,49 @@ Ordered by what it costs to leave undone, not by effort.
 
 ## Blocks a field deployment
 
-### Anything on the Wi-Fi can impersonate a trap
+### Anything within ESP-NOW range of a feeder can impersonate a trap
 
-Added 2026-09-26, when the station gained `--transport network` so nodes can dial in over the
-site's Wi-Fi instead of a USB cable.
+Added 2026-09-26 as *"Anything on the Wi-Fi can impersonate a trap"*, when the station gained
+`--transport network` so nodes could dial in over the site's Wi-Fi instead of a USB cable.
+**Re-aimed 2026-09-27: the Wi-Fi is not on the path any more.** The permanent architecture is
+trap → ESP-NOW → gateway ESP32 → USB serial → station, and the station's own network transport was
+deleted (`e979a4d`). The old title is kept in this paragraph deliberately: the threat did not go
+away with the transport, it changed *who can reach it*, and an entry whose heading still named the
+Wi-Fi was the fastest way for a live risk to be dismissed as stale paperwork.
 
-A connection's identity is whatever `node_id` its first frame claims, and nothing checks it. So any
-device on the same network can open a socket, send one well-formed frame claiming to be trap 1, and
-**displace the real trap 1** — taking over its outbound routing slot. Every frame is plaintext, so
-the traffic is also readable and forgeable by anything that can see it.
+A frame's identity is whatever `node_id` it claims, and nothing checks it. `adapters/ingest.py` has
+always believed that field, on every transport — the trust itself is not new. What moves every time
+the transport moves is **reach**:
 
-The trust itself is not new: `adapters/ingest.py` has always believed a frame's `node_id`, on every
-transport. What changed is **reach**. Yesterday an attacker needed to unplug a USB cable at the
-feeder. Today they need to be on the Wi-Fi.
+- before 2026-09-26, an attacker had to unplug a USB cable at the feeder;
+- on 2026-09-26, they had to be on the site's Wi-Fi — a private Starlink link carrying about four of
+  the study team's computers and their phones;
+- today they need an ESP32 within ESP-NOW range of a feeder. Metres, outdoors, no credential of any
+  kind: `components/trigger_link/trigger_link.c` sets `info.encrypt = false`, it is the only
+  ESP-NOW sender in the firmware, and no key is set anywhere.
 
-`docs/protocol/messages.md`'s open question 1 — *"Do frames need encryption and authentication?
-Who could plausibly interfere at the site?"* — has been open since the protocol was drafted. It is
-now the question that gates putting traps on a shared network, and its second half is the one only
-the client can answer.
+The gateway is now the single box that would carry a forged `node_id` onto the cable, and it relays
+whatever it hears — it has no notion of which MAC is entitled to be trap 1. So the forged frame
+still **displaces the real trap 1**, taking over its routing slot and writing into its history, and
+every frame is still plaintext, so the traffic is readable and forgeable by anything in range.
 
-**Fix**: depends entirely on that answer. If the network is trusted, record that as a decision and
-move on. If it is not, the frame needs authentication, and the honest place for it is the protocol,
-not the gateway.
+**This wants re-deciding, not re-filing.** `docs/protocol/messages.md`'s open question 1 — *"Do
+frames need encryption and authentication? Who could plausibly interfere at the site?"* — was
+answered 2026-09-26, *"no, and deliberately"*, and that was a defensible answer **against the
+threat model it was asked about**: a small known network, public observation data, and weeks of
+cryptography better spent on a servo that was still stalling. The model was *a private Wi-Fi with
+four laptops on it*. The live model is *anything within metres of a feeder*. The answer may well
+come out the same way; nobody has been asked the new question. Note which way the stake runs while
+asking it: the payload is public hummingbird data, but `ARM` and `FIRE` are actuator commands, and
+the same missing check that lets a frame lie about `node_id` lets one spring a trap.
+
+**Who owns this half.** The transport sentences above will keep changing as the uplink settles;
+`pending.md` owns the **security** half, and it must not be deleted along with the next round of
+TCP wording.
+
+**Fix**: depends entirely on that answer. If the range is trusted, record that as a decision, dated,
+and taken against the ESP-NOW threat model rather than the Wi-Fi one. If it is not, the frame needs
+authentication, and the honest place for it is the protocol, not the gateway.
 
 ### A node goes invisible after every power cut
 
@@ -473,6 +494,14 @@ There are two ways a trap reaches the station, and the station has to be told wh
 - `[env:reader_wifi]` / `[env:reader27_wifi]` set `STATION_LINK_WIFI`, and the node dials the station
   itself. Those pair with `--transport network`, listening on TCP 8765.
 
+**The second bullet is history as of 2026-09-27, and this entry is kept for the diagnosis, not the
+choice.** Wi-Fi is out as the node uplink: the permanent architecture is trap → ESP-NOW → gateway
+ESP32 → USB serial → station, the station's network transport was deleted (`e979a4d`), and `cli.py`
+now answers `--transport network` with an explicit invalid-choice error rather than a socket. The
+firmware's Wi-Fi builds are being removed to match. What survives is the failure *shape* below —
+a station configured for a transport the flashed board does not speak, presenting as a radio fault —
+because it will outlive these two particular builds.
+
 Run a gateway build against `--transport network` and every symptom points at the radio: `/health`
 reports `listening: true` with `nodes: []` and `unidentified_connections: 0`, the trap is absent from
 the page, and the gateway's console is unreadable binary — because it is framed protocol, not a log.
@@ -491,6 +520,13 @@ gateway-only, so it still needs a USB cable to reach the station. There is no en
 strand the release board) does not apply to this build, because a local servo means there is no
 release board to strand. So the cable is currently a consequence of a missing build environment, not
 of a constraint.
+
+**Decided the other way 2026-09-27, and that last sentence now reads as an invitation.** The paragraph
+is kept because its reasoning holds, but Wi-Fi is out of the node uplink **by choice**, not for want of
+a build flag: the gateway and its cable are the architecture, and the environment that would combine
+`READER_LOCAL_SERVO` with `STATION_LINK_WIFI` is one nobody should add. What the paragraph still buys
+is the knowledge that the *channel* argument never applied to this build — so if the cable ever has to
+go, it goes by re-deciding the uplink, not by somebody noticing a missing `build_flags` line.
 
 ### The reader's RX pin disagrees with the wiring document
 
