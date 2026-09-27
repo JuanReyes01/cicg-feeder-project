@@ -698,6 +698,22 @@ The check that settles it in one line, before touching the radio: `/health`'s `l
 does not match the build that is flashed, nothing about the radio is in question yet. `frames_in`
 climbing on the right transport is the positive confirmation.
 
+**A third cause wears the same symptoms, and no runbook step anywhere covers it.** USB serial is now
+the only uplink, so opening the serial device is the first thing a field install does — and the
+shipped service may not be able to. `deploy/feeder-station.service` runs as `User=feeder-station` /
+`Group=feeder-station` (the `--system` user `deploy.md` step 1 creates) with `ProtectSystem=strict`
+and no `SupplementaryGroups=`; on Raspberry Pi OS `/dev/ttyUSB*` is `root:dialout`, mode 0660; and the
+string `dialout` appears nowhere in the station repository. `deploy.md` step 5 says to add
+`--serial-device /dev/serial/by-id/<the-real-one>` and stops there. A permission error then presents
+exactly like the other two: `link.connected: false`, `/health` answering 200 and green-ish,
+`workers.gateway.enabled` false — indistinguishable from a wrong `TRIGGER_LINK_CHANNEL`, an unflashed
+gateway or a dead cable, and **worse than them**, because `link.transport` does match, so the one-line
+check above clears the station and points the operator back at the radio. The runbook is silent on the
+far end of the cable too: nothing in it says that end is a third ESP32 flashed `[env:gateway]` on the
+same `TRIGGER_LINK_CHANNEL` as every trap. Both steps belong in
+`feeder-field-station/docs/deploy.md`, which this document cannot edit for it; they are recorded here
+so the hole does not quietly survive the change that made it matter.
+
 Worth noting what this leaves open: `[env:trap]` — the single-board build, `READER_LOCAL_SERVO` — is
 gateway-only, so it still needs a USB cable to reach the station. There is no environment combining
 `READER_LOCAL_SERVO` with `STATION_LINK_WIFI`. The channel argument that justified the gateway
