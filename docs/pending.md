@@ -414,13 +414,14 @@ stops one function short of the screen. Someone drives out to find out what a by
 
 ## Operator-facing gaps
 
-All four are the same defect: **the station shows what arrived, not what a person needs to read.**
+All four were the same defect: **the station shows what arrived, not what a person needs to read.** Two
+landed 2026-09-26; the two still written plainly remain.
 
 | Today | Should be |
 |---|---|
 | `Batería: 3920 mV` | a percentage, and only once a fuel gauge makes one honest |
-| `Últ. contacto: 2026-09-23T14:02:11-05:00` | `hace 3 minutos` |
-| `armed` / `fired` / `idle` in English on a Spanish page | Spanish, like every other label |
+| ~~`Últ. contacto: 2026-09-23T14:02:11-05:00`~~ **Built 2026-09-26** | `formatRelative` (`static/index.html`), with `nowEpoch` passed in by the caller so it stays pure. What remains is narrower: the capture banner still prints `capture.at` raw (`renderCaptureBanner`, fed by `Capture.at.isoformat()` in `domain/traps.py`) — the one place on the page an operator still reads an ISO string |
+| ~~`armed` / `fired` / `idle` in English on a Spanish page~~ **Built 2026-09-26** | `STATE_ES` / `translateState` (`static/index.html`), applied to every state the operator reads; an unknown state falls back to its raw value rather than crashing |
 | `Trampa 11` | a place: `Comedero quebrada alta` |
 
 ---
