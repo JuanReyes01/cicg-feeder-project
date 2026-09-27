@@ -138,8 +138,22 @@ pin.
 
 **If LoRa is ever added, it shares the SD card's SPI bus.** That works — different chip selects — but it
 is a classic source of intermittent bugs: every transaction must deassert its CS, and a slow SD
-write must not sit inside a radio interrupt. If they interfere, moving LoRa to HSPI (14/12/13) is
-the escape hatch, minding that GPIO12 is a strapping pin.
+write must not sit inside a radio interrupt. If they interfere, HSPI (14/12/13) is the obvious escape
+hatch, but **it is not free as written and has to be re-planned against the live pin map before P5.**
+GPIO14 carries the RFID module's TXD in every flashed environment, `[env:trap]` included — which is
+not a resolution of the 27-vs-14 question, only a report of where the wire is; `docs/pending.md`
+still owns that. And GPIO13 is already reserved for LoRa's own DIO0 in the table above, so it cannot
+also be the bus MOSI. GPIO12 is a strapping pin either way.
+
+The escape hatch also buys less than its name suggests. The SD card is initialised on
+`SDSPI_DEFAULT_HOST`, which on the ESP32 is `SPI2_HOST` — HSPI — with 18/19/23 routed through the
+GPIO matrix (`apps/reader/main.c`). So "VSPI" in the table above names those pins' IOMUX defaults,
+not the controller in use: HSPI is the controller the SD is already on, and the free one is
+SPI3/VSPI. Moving LoRa to HSPI would buy no controller separation at all.
+
+No replacement pins are named here, deliberately. Nobody has measured a P5 pin map against a real
+board, free pins on this one are genuinely scarce, and writing an unmeasured map into this table is
+the assumed-state defect the rest of this document keeps paying for.
 
 ### Power
 
