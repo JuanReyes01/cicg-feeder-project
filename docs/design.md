@@ -133,6 +133,10 @@ contract 2 has the detail and open question 8 has the part nobody has decided.
 
 ### 2.2 Power
 
+<!-- Anchor added 2026-09-27: this heading's real slug is #22-power, because the section number is
+     part of it, so every deep link written as design.md#power resolved nowhere. Keep both. -->
+<a id="power"></a>
+
 Autonomy is explicitly **not** a goal for this iteration. Cells are charged off the node and swapped;
 solar comes later. The numbers below are recorded so they are ready when it matters, not to drive
 decisions now.
@@ -144,7 +148,7 @@ included.
 
 | Device | Powers | Supply |
 |--------|--------|--------|
-| The trap, one board | ESP32, RFID reader, SD, RTC, servo | 1S LiPo: buck-boost to 3.3 V for the ESP32, boost to ~5 V for the reader and for the servo (measured 4.9-5.0 V at the servo's own supply cable, 2026-09-27). Whether that boost is shared between the two, or the servo has one of its own, is **not established** — see [wiring](hardware/wiring.md#power) |
+| The trap, one board | ESP32, RFID reader, SD, RTC, servo | 1S LiPo: buck-boost to 3.3 V for the ESP32, boost to ~5 V for the reader and for the servo (measured 4.9-5.0 V at the servo's own supply cable, 2026-09-27). Whether that boost is shared between the two, or the servo has one of its own, is **not established** — see [wiring](hardware/wiring.md#power-on-the-live-single-board-trap-measured-2026-09-27) |
 
 **Alternative, still buildable, not the live configuration** (`[env:reader_gateway]` plus
 `[env:release]` or `[env:release_selftest]`): two devices, each powering itself, sharing no wire at
@@ -210,7 +214,12 @@ figure is **20-24 Wh**, pending a discharge test. 1S is fixed: the packs were al
 **Rails.** The reader needs 5 V, so it gets a boost straight from the cell. The ESP32 needs 3.3 V,
 so its rail is regulated **down** and never routed through 5 V: a buck-boost from the cell is ~90%,
 while boosting to 5 V and dropping through the board's AMS1117 is ~59%, and that regulator cannot
-work from a LiPo anyway. Details and part choices are in [wiring](hardware/wiring.md#power).
+work from a LiPo anyway. Details and part choices are in the reader's own
+[wiring](hardware/wiring.md#power) section — the only one of this document's three `#power` links
+aimed there on purpose. The other two now point at the measured single-board topology instead. They
+exist to show that the boost question is open, and `#power` lands on the section that says the 5 V
+rail exists only for the reader: a reader sent there to see an open question arrives at a confident
+answer to it.
 
 **Order of magnitude, for later:** an ESP32 on Wi-Fi draws ~80-100 mA continuously, on LoRa ~40-50,
 and the reader is somewhere under 400 mA — bounded by the 0.4 A converter that carries it today,
