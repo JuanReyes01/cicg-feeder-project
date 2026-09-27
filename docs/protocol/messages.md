@@ -298,9 +298,36 @@ before a single tag of it is staged: the committed list is left untouched and th
 roster past 135 produces a fault and a trap still hunting its previous list — the sentence above
 working exactly as written, and reading to an operator like a failure.
 
-The ceiling is a node-side refusal, not a jointly enforced limit. The station applies no such bound:
-`domain/payloads.py`'s chunker splits a list of any length and will emit `seq_total = 6` without
-complaint. An operator can still walk into this.
+The ceiling is a node-side refusal, not a jointly enforced limit.
+
+**Corrected 2026-09-27: the station does bound the list too, at 81 — and that 81 has nothing to do
+with this 135.** This paragraph said "the station applies no such bound", which is false and was the
+wrong thing to act on in either direction: it invites adding a station-side check that already exists,
+and it hides the coupling that is the real hazard. `app.py`'s `_MAX_TARGET_TAGS` is
+`int(pacing.DEFAULT_CAPACITY) × TAGS_PER_SET_TARGETS_FRAME` = 3 × 27 = 81, refused with HTTP 422 on
+both routes that can lengthen a list — a typed-in tag list, and marking one more specimen of interest.
+What is genuinely unbounded is only the encoder underneath: `domain/payloads.py`'s
+`encode_set_targets()` splits a list of any length and will emit `seq_total = 6` without complaint. The
+bound lives in the routes, so anything that reaches the chunker without passing one is unbounded again.
+
+**The two numbers are safe today by coincidence, and the coincidence is the thing to write down.** 135
+is a *reassembly buffer*: five parts, because a five-part `received_mask` fits in one byte
+(`components/target_list`). 81 is a *pacing allowance*: three frames, because the station's shared
+token bucket never holds more than `DEFAULT_CAPACITY = 3.0` tokens, and a chunked send needing more
+tokens than the bucket can ever hold would be refused forever rather than merely paced. Neither number
+is derived from the other; nothing in either file computes against the other side's constant. Compare
+them in **parts** rather than tags and the coupling is one line: the station will emit at most
+`int(DEFAULT_CAPACITY)` parts, the node accepts `TARGET_LIST_MAX_PARTS` = 5, and 3 ≤ 5 — today.
+
+Raise the pacer's capacity past 5 — a plausible change now the link is a USB cable at ~230 frames/s
+rather than LoRa Long Fast, and the pacer's own default is already sized to that cable — and the
+station starts emitting six parts. At that point the node refuses the whole generation with `FAULT`
+`TARGET_LIST_TOO_LARGE` and keeps hunting its previous list, while the station has accepted the edit
+and the UI shows it as sent: a pacing tune, made for airtime reasons, silently becomes a protocol
+violation. Whoever next touches `DEFAULT_CAPACITY` is changing a limit this contract pins, and has no
+way to know it from that constant's own side. The station's `requirements.md` S16 records the 81 and
+not the 5; until it names this ceiling too, this paragraph is the only place the two ends of the
+coupling appear together.
 
 **That 27 is a consequence, not a constant.** With the widths above, `SET_TARGETS`'s own header is
 2 + 2 + 2 + 1 = 7 bytes, leaving 193 for tags, and `193 ÷ 7 = 27`. The number written here before the
