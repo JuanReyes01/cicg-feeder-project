@@ -224,6 +224,16 @@ day**, ~74 KB raw. At Meshtastic's Long Fast preset (1.07 kbps theoretical) that
 airtime per unit per day before headers, hops or retransmissions. With ten units sharing one
 channel, **raw readings never go over the radio**. Events do, and comfortably — see ruling 2.
 
+**Amended 2026-09-27 — that conclusion is conditional on LoRa, and the live link is not LoRa.** The
+arithmetic above is Meshtastic's Long Fast preset. The flashed transport is ESP-NOW to a gateway
+ESP32 and a USB cable from there, where a frame costs about 4 ms and airtime is not the scarce
+resource — so raw readings **do** cross the radio today, as `READS` (0x06): every tag the module
+reports, batched 17 at a time or every 3 s, unpacked back into one row per read at the station. Read
+"never over the radio" as "never over a link that spends 0.37 s on a frame", which is the argument
+this section was always making. Stated as an absolute it is a principle the protocol's own catalogue
+violates, and that shape is how a built, depended-on message gets proposed for deletion. Ruling 2
+carries the decision.
+
 ### 2.4 Open questions
 
 | # | Question | Why it matters |
@@ -436,11 +446,19 @@ and firmware small enough to be obviously correct.
    changing it means reflashing feeders in the field; in the analysis application, it can be tried
    several ways against the same data.
 
-   No new message is needed. A single read is a `VISIT` with `duration_s = 0` and `read_count = 1`,
-   so the protocol and the station's schema are unchanged. If the client ever moves beyond Wi-Fi
-   range (R1) and LoRa returns, the **same message** starts carrying real durations and counts again:
-   aggregation becomes what it should always have been — a transport optimisation that lives wherever
-   bandwidth is scarce, and nowhere else.
+   ~~No new message is needed. A single read is a `VISIT` with `duration_s = 0` and
+   `read_count = 1`, so the protocol and the station's schema are unchanged.~~ **Corrected
+   2026-09-27: a new message was needed, and it was built.** Per-read reporting landed as `READS`
+   (0x06), a batch that keeps each read's own tag and its own epoch — one frame per 17 reads rather
+   than one frame per read, which is exactly what a `VISIT` with `duration_s = 0` could not do.
+   `VISIT` (0x03) stayed unimplemented on the node and is not needed. Left as written, this sentence
+   was an invitation to delete `READS` as a protocol mistake: an engineer reads "the radio carries
+   events, never raw readings" above, finds a message in the catalogue that carries exactly raw
+   readings, and removes the frame the analysis model now depends on — the same shape of argument
+   that produced the rejected auto-disarm. If the client ever outruns ESP-NOW range (R1) and LoRa
+   returns, aggregation comes back where it belongs, as a transport optimisation that lives wherever
+   bandwidth is scarce and nowhere else — but it comes back as a change to `READS`, not as a `VISIT`
+   nobody ever built.
 3. **The SD card is the buffer, not just the archive.** Events are pushed as they happen, and what
    the station has not acknowledged stays on the card behind a cursor. A node that spends three
    hours unreachable sends its backlog afterwards; nothing is lost because the radio was down.

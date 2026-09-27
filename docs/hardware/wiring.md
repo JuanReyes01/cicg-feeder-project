@@ -165,6 +165,16 @@ the assumed-state defect the rest of this document keeps paying for.
 
 ### Power
 
+This section is Device 1's own rails: what the reader needs and what to buy. It is **not** the
+measured topology of the live single-board trap, and it is not where the boost-sharing question is
+answered — the servo is absent from the diagram below because in the two-board split it is not on
+this board at all. For the live board, including the measurement that puts the servo on a 5 V rail
+and the still-open question of whose boost that is, see
+[Power on the live single-board trap](#power-on-the-live-single-board-trap-measured-2026-09-27)
+below. Pointers elsewhere in the doc set aim `#power` at this heading; at least two of them mean that
+section, and a reader who lands here instead finds a confident answer to the question they were sent
+to see left open.
+
 ```mermaid
 flowchart LR
     CELL["1S LiPo<br/>3.0-4.2 V"]
@@ -192,8 +202,10 @@ quiescent. If none arrives in time, a low-dropout 3.3 V LDO rated 500 mA or more
 straight from the cell is ~85% and acceptable. An AMS1117 is not: it needs roughly 4.4 V in, which a
 LiPo only provides when nearly full.
 
-**The 5 V rail** exists only for the reader, which the cell can never reach on its own. An
-**MT3608** takes 2-24 V in and covers the whole cell range. Two things when using one:
+**The 5 V rail** exists here only for the reader, which the cell can never reach on its own — on the
+live single board a servo also runs at 5 V, and whether it shares this boost is the open question the
+note above points at. An **MT3608** takes 2-24 V in and covers the whole cell range. Two things when
+using one:
 
 1. **Set its output to 5.0 V with a multimeter before connecting the reader.** It ships at an
    arbitrary voltage and goes as high as 28 V.
@@ -261,8 +273,8 @@ because filing it under a retired configuration is how it came to sit ten lines 
 row naming a supply it had just declared dead.
 
 **The 4×AA pack was retired 2026-09-27.** The node now runs from the single 1S LiPo cell
-[design.md](../design.md#power) already specified, and the servo moved onto the same cell — which is
-the part the design never covered, and it changes what a servo current spike can damage. What is
+[design.md](../design.md#22-power) already specified, and the servo moved onto the same cell — which
+is the part the design never covered, and it changes what a servo current spike can damage. What is
 below is the topology as measured, not as planned.
 
 ```mermaid
