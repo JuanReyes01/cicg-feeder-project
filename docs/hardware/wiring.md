@@ -80,7 +80,7 @@ exactly seven silently rejected every real frame.
 
 | Signal | ESP32 | Note |
 |---|---|---|
-| Reader TXD | **GPIO27** (UART2 RX), 19200 8E1 | **Needs a 1 kΩ pull-up to 3.3 V** — see below |
+| Reader TXD | **GPIO14** (UART2 RX), 19200 8E1 | Moved here during bring-up and never moved back — see "The wire is on GPIO14" below. No pull-up, no series resistor: measure the module's idle level before wiring it (rule 2 below). The earlier 1 kΩ requirement is retracted — see "No pull-up is needed" below |
 | Reader RXD | not connected | The module is never commanded |
 | Reader LED | **GPIO4** | The module's read indicator. Watching it proves the reader is alive independently of the serial line, which is how the bring-up was untangled |
 | Reader on/off | **+5 V**, or GPIO25 → high-side switch | Must be HIGH or the module never starts. On the bench, tie it straight to 5 V |
@@ -111,8 +111,30 @@ from the frame instead of assuming seven.
 | Servo signal | **GPIO26** | `[env:trap]` only: `SERVO_GPIO` in `apps/reader/main.c`, under `READER_LOCAL_SERVO`. On the live single board the servo hangs off this board's own rail and ground — see the power section below |
 | Status LED | **GPIO2** | The devkit's onboard LED, driven as an output by `apps/reader/main.c` (`status_led_gpio_init()`, written every loop pass). **Taken, not free** — including on the single-board trap, since `[env:trap]` builds this same app. Overridable with `-DSTATUS_LED_GPIO`. Same pin as Device 2's status LED below; distinct boards, so not a collision |
 
-GPIO27 is deliberate: it is an RTC GPIO, so a frame can wake the ESP32 from deep sleep through
-`ext0` when the sleep policy of R7 becomes configurable.
+### The wire is on GPIO14
+
+This table said **GPIO27** for five days while every build that was actually flashed compiled for
+GPIO14. `-DREADER_RX_GPIO=14` is set by the live `[env:trap]` and by every other flashed environment
+in `feeder-node-firmware/platformio.ini`; GPIO27 survives only as the compiled-in default in
+`apps/reader/main.c`, which the unflagged `[env:reader]` falls through to. A board genuinely wired to
+27 is served by `-DREADER_RX_GPIO=27`.
+
+What that cost is worth naming, because it is the reason this row is not left to the reader to
+reconcile. Wire the module's TXD from the old row, flash `[env:trap]`, and the UART listens on a pin
+nothing is connected to. The failure is silent in both directions: the module's LED still blinks and
+the station still shows a healthy trap, so the symptom is "no tags" with every witness saying the
+system is fine. That is the same shape as the bring-up day `docs/pending.md` records, where the
+answer turned out to be a loose jumper — and a document that disagrees with the firmware about the
+pin adds a false lead to exactly the fault that is hardest to diagnose here.
+
+**The wire being on 14 today does not settle where it belongs.** Whether it moves back to 27 or stays
+is a hardware call, and `docs/pending.md` tracks it as open. What is closed is the disagreement: this
+table now reports what is wired.
+
+The pin choice is deliberate either way, and the reason survives the move: **both 14 and 27 are RTC
+GPIOs** on the ESP32 (RTCIO channels 16 and 17, `soc/esp32/rtc_io_channel.h`), so a frame can wake
+the ESP32 from deep sleep through `ext0` when the sleep policy of R7 becomes configurable, on either
+pin.
 
 **If LoRa is ever added, it shares the SD card's SPI bus.** That works — different chip selects — but it
 is a classic source of intermittent bugs: every transaction must deassert its CS, and a slow SD
