@@ -35,16 +35,32 @@ not the gateway.
 
 ### A node goes invisible after every power cut
 
-`msg_id` restarts at 1 on every node boot, and the station deduplicates uplinks by `msg_id`. After a
-restart the node's 1, 2, 3… collide with ids the station already holds, so every frame is discarded
-as a replay — while `/health` keeps reporting a healthy link and the page shows the trap as simply
-quiet.
+**Station-side fix landed 2026-09-27.** `msg_id` restarts at 1 on every node boot, and the station
+deduplicates uplinks by `(node_id, msg_id)`. After a restart the node's 1, 2, 3… collided with ids
+the station already held, so every frame was discarded as a replay — while `/health` kept reporting
+a healthy link and the page showed the trap as simply quiet. This was the worst shape a fault could
+take here: the interface looked fine. Measured, repeatedly, on 2026-09-27: it forced the bench
+database to be wiped roughly eight times in one day, and each time cost minutes to notice, because a
+station receiving nothing looks identical to a station whose node is simply quiet — and it was
+conditional (the collision only happens when the restarted ids overlap what is already stored), so
+it showed up intermittently rather than reliably, which is the hardest shape to catch against a
+green `/health`.
 
-This is the worst shape a fault can take here: the interface looks fine. Measured on the bench, and
-worked around only by pointing the station at a fresh database.
+The station now remembers each node's `HELLO.boot_count` (a schema migration, `adapters/store.py`'s
+`node_cursor` table, proven against a database the previous schema had already written real rows
+into) and resets that node's dedup window the moment a `HELLO` reports a `boot_count` genuinely
+higher than the one on file — never on a merely equal value (the expected retry, since the firmware
+resends `HELLO` until acknowledged) or a lower one (a stale retransmission, or a replaced board's
+counter starting over — either would let old data wipe a live node's cursor instead of protecting
+it). `HELLO` itself is now exempt from the ordinary dedup check, unconditionally, so a retried
+`HELLO` is never mistaken for a duplicate of an earlier one and dropped before it can do its job.
 
-**Fix**: `HELLO` with `boot_count` at node start-up, which `docs/protocol/messages.md` already
-defines for exactly this, or persist the counter in NVS.
+**This closes only the station's half.** Nothing here changes what a node actually sends: the fix
+does nothing until a node's firmware sends `HELLO` with an incrementing `boot_count` at start-up.
+`docs/protocol/messages.md` has always defined that field, and the firmware side of this is being
+built separately — whether it has landed is not something this change can confirm. Until a real
+node does that, a restarted node is still invisible exactly as described above; what changed today
+is that the station is now ready for it the moment it does.
 
 ### The servo holds the trap armed by stalling against its stop
 
