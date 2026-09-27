@@ -289,12 +289,21 @@ flowchart LR
   **above** the servo's rating; a 1S cell is **below** it, so the headroom shrank. What changed is
   which victim: with AA, the ESP32 browned out, which is loud (a reset, a log, a `boot_count`
   increment). If the 5 V boost is shared, the victim is the **reader**, and that is silent — no
-  reset, no brownout message, just a read that never happened. An animal visiting during the arming
-  sweep goes unrecorded while `/health` stays green.
-- **The test that settles it needs no hardware change**: pass a tag repeatedly across the antenna
-  while the trap runs its arming sweep. Reads that vanish inside the sweep window and return after it
-  confirm the shared rail. A multimeter will not show this — a DMM averages and the sag is
-  milliseconds.
+  reset, no brownout message, just a read that never happened.
+- **Which window that loss falls in is decided, and it is not the arming sweep (2026-09-27).** Arming
+  happens with a person standing at the trap, hands on the net: no bird approaches, so there is no
+  read to lose, and a document that names the arming sweep as the hazard is costing a rail or a
+  capacitor against a consequence that cannot occur. The window where a read can genuinely vanish is
+  **fire** — the servo moves with an animal at the port. **That loss is accepted:** the read that
+  fired the trap is already recorded, by definition, and what the sweep can swallow is what happens
+  after, which is not the research target. The sag is still worth knowing about, because a reader that
+  browns out is silent about it; the arming sweep simply is not where it costs data.
+- **The test that settles it needs no hardware change**, but aim it at the right sweep. The arming
+  sweep is the convenient probe — it lasts seconds, a person can pass a tag across the antenna on cue,
+  and reads that vanish inside the window and return after it confirm the shared rail. That proves the
+  rail, not a hazard. The sweep to test for consequence is **fire**, where `trap_cycle_on_fire()`
+  commands the whole 20° back to rest in one step instead of 1° per tick, so its transient is the
+  larger of the two. A multimeter will not show either — a DMM averages and the sag is milliseconds.
 - **Fix, in order, if it is shared**: (1) give the servo its own rail, so its sag cannot reach the
   reader; (2) a 470-1000 µF electrolytic across the servo's own V+/GND, which supplies the inrush
   locally instead of pulling it through a converter. The third fix this list used to carry — the
