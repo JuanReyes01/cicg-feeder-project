@@ -31,6 +31,11 @@ versioned in this repository.
 2. [Protocol](docs/protocol/messages.md) — reference: the messages nodes and the station exchange.
 3. [Wiring](docs/hardware/wiring.md) — reference: the node pinout and the rules that protect the
    hardware.
+4. [Bench protocol](docs/bench-protocol.md) — procedure: a repeatable pass over one trap, one gateway
+   and one station, with what each check looks like when it *fails*.
+
+`docs/pending.md` is the fifth and is deliberately not in that order: it is the list of what is
+missing, read when something does not work rather than front to back.
 
 ## Status
 
