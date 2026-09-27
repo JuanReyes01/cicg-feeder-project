@@ -174,8 +174,8 @@ and the next reader tidies it.
 | 5 | `ARM_REQUIRES_PRESENCE` | the two-board alternative only. The live single-board trap **obeys** `ARM` — open question 3 |
 | 6 | `TARGET_LIST_TOO_LARGE` | live in `[env:trap]` |
 | 7 | `TRIGGER_LINK_CHANNEL_MISMATCH` | reserved — the number is held and not to be reused; not a live condition in `[env:trap]` |
-| 8 | `ARM_EXPIRED` | live in `[env:trap]` |
-| 9 | `ARM_EXPIRY_UNVERIFIABLE` | live in `[env:trap]` |
+| 8 | `ARM_EXPIRED` | reserved — retired 2026-09-27 by the position-command correction below; no firmware path emits it |
+| 9 | `ARM_EXPIRY_UNVERIFIABLE` | reserved — retired 2026-09-27 by the position-command correction below; no firmware path emits it |
 
 Codes 0–3 are the four conditions the `FAULT` row listed in prose before anything was numbered —
 reader silent, servo stalled, SD failure, clock unset — in that order. That is the provenance, and it
@@ -183,9 +183,16 @@ is why 4 and 6–9 were appended rather than inserted.
 
 Some codes name a **command the node refused** rather than a hardware condition, and the station acts
 on the difference: `FAULT_CODE_REFUSES` cancels the pending command a code names, which today means
-5 → `ARM`. Note what is deliberately *not* in that map — 9, `ARM_EXPIRY_UNVERIFIABLE`, which reports
+5 → `ARM`. Note what was deliberately *not* in that map — 9, `ARM_EXPIRY_UNVERIFIABLE`, which reported
 that the node could not judge the deadline and **obeyed anyway**. The command was applied, so
-cancelling it would be a second lie stacked on the first.
+cancelling it would have been a second lie stacked on the first.
+
+**Retired 2026-09-27, along with 8** — see the position-command correction under Downlink. The verdict
+that could raise either code no longer exists on the node, so neither is emitted any more. This
+paragraph is left standing, past tense, rather than deleted: the *reason* 9 was deliberately excluded
+from `FAULT_CODE_REFUSES` — an accepted-but-late order is not a refusal, and cancelling it would have
+been a second lie — is exactly the same reasoning that now argues for removing the deadline check
+altogether, not merely evidence about a mechanism this document no longer describes as live.
 
 **`READS` (0x06), added 2026-09-25.** The node reports every tag it reads, not only the ones on the
 target list, and it does **not** aggregate them into visits — see `design.md` 3.3 ruling 2's amendment
@@ -244,7 +251,7 @@ saying so, not because the station remembers what it once commanded.
 
 | Type | Name | Payload, in order, with widths |
 |------|------|--------------------------------|
-| `0x81` | `ARM` | `expires_epoch` (4, 0 = no deadline on the order) |
+| `0x81` | `ARM` | `expires_epoch` (4, always `0` as of 2026-09-27 — no deadline on the order, and the node ignores it) |
 | `0x82` | `DISARM` | — |
 | `0x83` | `SET_TARGETS` | `targets_version` (2), `seq` (2), `seq_total` (2), `count` (1), `tag[7] × count` |
 | `0x84` | `GET_STATE` | —, answered with `HEARTBEAT` |
@@ -267,11 +274,36 @@ it, so nothing is lost yet — it is the obvious wiring for a "refresh this trap
 would do nothing at all, and do it silently. `GET_BACKLOG` **is** sent, today, on the rotation; the
 Delivery section records what that costs.
 
-**`ARM.expires_epoch` is a deadline on the *order*, not on the armed state.** It answers one question,
-at the moment the frame arrives: is this command too old to obey? A node whose clock it cannot judge
-obeys and says so, rather than deciding blind — `local_trap_arm_expiry_verdict()` in
-`components/local_trap`, and `apps/reader/main.c`'s dispatch is the one place that calls it. Nothing
-re-reads the field afterwards, and nothing should.
+**Corrected 2026-09-27: `ARM` and `DISARM` are position commands, not state transitions the node may
+accept or refuse.** The paragraph this replaces described `local_trap_arm_expiry_verdict()` judging
+whether an `ARM` had arrived too late to obey — a decision that no longer exists, on either side of the
+wire. The node cannot observe where its own arm actually sits: a hobby servo closes its position loop
+inside its own case, three wires in and nothing comes back out. A state machine sitting on top of that
+hardware invited the firmware to hold opinions about its own state that nothing could justify — "did
+this arrive in time", "am I really armed" — and every one of those opinions was a path an operator's
+`ARM` or `DISARM` could enter and not come out the other side as a servo movement: an expiry, a clock,
+or a fault check, each a place intent could quietly vanish. A position command deletes the opinion:
+`ARM` means "drive the servo to the armed position", `DISARM` means "drive it to the disarmed
+position", always obeyed, and idempotent by construction — sending either twice moves nothing the
+second time, and neither is an error the first. `expires_epoch` keeps the meaning the row above already
+gave it, `0 = no deadline on the order`, and is now *always* `0`: the station no longer computes a
+deadline to send, because there is no verdict left on the node to judge one against, and the field
+stays defined and pinned rather than reused for something else (this document's own rule: a number,
+once sent, is never repurposed). `local_trap_arm_expiry_verdict()` is removed, and with it the only two
+fault codes it could raise — `ARM_EXPIRED` (8) and `ARM_EXPIRY_UNVERIFIABLE` (9) — stop being emitted;
+both numbers stay reserved, retired rather than reused, per this document's own fault-code rule. Nothing
+re-reads `expires_epoch` afterwards, and nothing should — that sentence survives the correction
+unchanged, true for a different reason now: not because a deadline was checked once and then forgotten,
+but because there was never a deadline to check.
+
+**This is not a reversal of the auto-disarm rejection immediately below — read them as one decision,
+not two.** That paragraph refused to let *time* end an armed state on its own, for animal-welfare
+reasons: a deadline silently releasing a trap is a promise nobody nearby can verify. This correction
+refuses to let the *node* end — or withhold — an armed state on its own too, for the identical reason
+one layer down: a state machine second-guessing an operator's own command is exactly the kind of
+unverifiable promise the auto-disarm rejection already ruled out, just arriving from the
+command-acceptance side rather than the timer side. Both say the same thing: only an operator's own
+`ARM` or `DISARM`, obeyed exactly as sent, changes what a trap does.
 
 **A scheduled auto-disarm was considered and deliberately rejected, 2026-09-27.** The earlier wording
 here (`0 = until disarmed`) invited reading this field as "stay armed until T, then release", which is
