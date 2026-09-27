@@ -174,11 +174,27 @@ was never "alkaline cells are weak", it was *servo spike → shared rail sags �
 the AA pack sat **above** the servo's 4.8-6.0 V rating while a 1S cell sits **below** it, so the
 headroom shrank. What changed is the victim: with AA the ESP32 browned out, which is loud. If the 5 V
 boost is shared with the reader — **not yet established** — the victim is a silently lost read
-instead: no reset, no log, just an animal that visited during the arming sweep and went unrecorded
-while `/health` stayed green. The test that settles it needs no hardware change, and the fixes in
-order if it is shared are its own rail, then a 470-1000 µF local bulk capacitor, then the mechanical
-latch of open question 1; all three are in [wiring](hardware/wiring.md#power). Until it is settled,
-give this board's own rail real margin before trusting it unattended.
+instead: no reset, no log, no brownout message, just a read that never happened.
+
+**Which read, though, and this document had it backwards until 2026-09-27.** It named the *arming*
+sweep as the window where an animal goes unrecorded. That is the one window in which a lost read
+costs nothing: arming happens with a person standing at the trap, handling the net, so no bird is
+approaching and there is nothing to read. The window that really loses reads is *firing*, which by
+definition has an animal at the port — and the operator accepts that loss deliberately: post-fire
+behaviour is not the research target, so a read lost while the servo swings is a read nobody was
+going to use. Getting this backwards was not untidy, it was expensive in both directions: it priced a
+second rail and a bulk capacitor against a consequence that cannot occur, and it aimed the settling
+test at a sweep during which nothing is trying to read, where the only available outcome is a
+negative that means nothing. The question stays open. Its stakes are simply smaller, and different,
+than they were written.
+
+The test that settles it needs no hardware change — pass a tag across the antenna through the *fire*
+sweep, not the arming one — and the fixes in order if it is shared are its own rail, then a
+470-1000 µF local bulk capacitor. The third one, the mechanical latch, is no longer owed: open
+question 1 was answered on the bench 2026-09-27, and the firmware now stops driving the PWM while
+`ARMED`, which removes the sustained hold rather than budgeting for it. All of this is in
+[wiring](hardware/wiring.md#power-on-the-live-single-board-trap-measured-2026-09-27). Until the boost
+question is settled, give this board's own rail real margin before trusting it unattended.
 
 It is amended in place rather than deleted because the firmware quotes it by name: `[env:trap]`'s
 POWER WARNING and `apps/reader/main.c`'s own header both cite this exact sentence to say it no longer
