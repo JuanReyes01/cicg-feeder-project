@@ -311,27 +311,66 @@ One thing this fix does **not** touch: `Registry.fault()` still discards `detail
 does cancel a command is never stored anywhere a person can read — "The station discards the reason for
 a fault", below, is unaffected, still open, still its own fix.
 
-### Raising the channel budget hangs the station
+### ~~Raising the channel budget hangs the station~~ Fixed 2026-09-25
 
-The airtime budget is sized for LoRa: `CHANNEL_BUDGET_FRACTION / AIRTIME_PER_FRAME_S` ≈ **0.027
-frames/s**, the 1 % occupancy that protects a battery. On a USB cable, where airtime costs nothing,
-the right value is far higher — and `--channel-budget-frames-per-s 20` **hangs the station**.
-Measured: the process stays alive, uvicorn reports startup, one `/health` succeeds, and then nothing
-responds and no event is ingested again. Back at the default it is immediately healthy.
+The default airtime budget used to be sized for LoRa — `LORA_CHANNEL_BUDGET_FRACTION /
+LORA_LONG_FAST_AIRTIME_PER_FRAME_S` ≈ **0.027 frames/s**, the 1 % occupancy that protects a battery —
+and that number was being applied to a USB cable, where airtime costs nothing. Raising it was the
+obvious move, and `--channel-budget-frames-per-s 20` **hung the station**. Measured: the process stayed
+alive, uvicorn reported startup, one `/health` succeeded, and then nothing responded and no event was
+ingested again; back at the default it was immediately healthy. It bit exactly where it hurt — a
+cable-connected station, or a faster radio, is precisely the case where you would raise it.
 
-The token bucket is mutated under `registry_lock`. With tokens always available the scheduler loop
-stops waiting and spins holding that lock, starving the HTTP handlers and the ingest path. So the
-budget is not only an airtime control — it is silently the scheduler's throttle, and nothing says so.
+**The mechanism this entry used to name was never real, and that is worth recording.** It said the
+token bucket is mutated under `registry_lock`, and that with tokens always available the scheduler loop
+"stops waiting and spins" holding that lock. The loop never spun: `stop.wait(tick_s)` runs once per
+tick, unconditionally and outside the lock, and did so before the fix exactly as it does now. Anyone
+who had picked this entry up would have gone hunting a spin that does not exist. What was actually
+wrong: `poll_node` and `attempt_time_sync` called `gateway.write_frame()` *inside* the same `with
+registry_lock:` block that read `registry.traps()`, although neither touches `Registry` at all, and
+`SerialGateway` opens the port with pyserial's `write_timeout=None` — so at a high budget the first
+write onto a full TX buffer blocked *forever* while holding the lock, starving the HTTP handlers and
+the gateway thread's own `ingest_frame`. A bench report's guess at a cause is not a cause; this one
+survived in writing for two days.
 
-It bites exactly where it hurts: a cable-connected station, or a faster radio, is precisely the case
-where you would raise it.
+The lesson survives the correction intact, and is the part to keep: **the budget decides what may be
+*sent*, never how often the loop runs, and never how long it holds a lock other threads need.**
 
-**Consequence today**: `TIME_SYNC` cannot reach the node. At the default budget the three round-robin
-categories give it a turn roughly every two minutes and it has not landed in several; raising the
-budget to compensate hangs the station. The reader's new RTC therefore stays honestly `unset`.
+Fixed on both halves the same day. `23697d4`: `adapters/workers.py::run_scheduler_loop` now takes
+`registry_lock` only for the one read the tick needs up front — the tuple of `node_id`s — and both sends
+run outside it. Guarded by two tests in `tests/adapters/test_workers.py`,
+`test_a_blocked_poll_send_does_not_monopolise_the_registry_lock` and
+`test_a_blocked_time_sync_send_does_not_monopolise_the_registry_lock`, which assert the lock is still
+*acquirable* from another thread while a write is deliberately blocked, rather than timing a duration
+against a threshold. `b2350e0`: the default became the link actually deployed,
+`DEFAULT_CHANNEL_BUDGET_FRAMES_PER_S = DEFAULT_CHANNEL_BUDGET_FRAMES_PER_S_SERIAL` ≈ **230.4 frames/s**,
+which is the cable's own raw ceiling — `SERIAL_DUTY_CYCLE_FRACTION / SERIAL_AIRTIME_PER_FRAME_S`, i.e.
+50 bytes × 10 bits at 115 200 baud ≈ 4.3 ms per frame, with no shared-channel allowance to divide.
+`DEFAULT_CHANNEL_BUDGET_FRAMES_PER_S_LORA` ≈ 0.027 frames/s stays named and computed beside it on
+purpose, so moving to LoRa is passing a value rather than re-deriving one. Note what that does to this
+entry's own warning: `20` is now *below* the default, so the flag it warned an operator away from is a
+throttle **down** on the deployed cable.
 
-**Fix**: pace the loop on its own clock, not on token availability — the budget should decide what
-may be *sent*, never how often the loop runs.
+One thing this fix does **not** cover, deliberately: `send_due_commands` is still dispatched under
+`registry_lock`, because unlike the other two it genuinely reads and writes `Trap.pending_command`,
+shared with `Registry.heartbeat`. Splitting its read/send/commit needs `Command`'s frozen-dataclass
+identity to guard against a concurrent heartbeat superseding `pending_command` mid-send, and is flagged
+in that function's own docstring as a separate change. So "the token bucket is mutated under
+`registry_lock`" stays literally true — for that one category, where a blocking write can still hold
+the lock.
+
+~~**Fix**: pace the loop on its own clock, not on token availability.~~ Struck, not deleted: the loop
+was already paced on its own clock, so this prescription was never the work. It is left standing
+because a plausible fix for a mechanism that does not exist is exactly the kind of thing that gets
+re-proposed.
+
+**What is not resolved, and was not measured**: the `TIME_SYNC` starvation recorded here — "a turn
+roughly every two minutes, and it has not landed in several" — was the scarce-token arithmetic of the
+LoRa default, and at 230.4 frames/s with `pacing.DEFAULT_CAPACITY` 3.0 tokens are never scarce. The
+cause is gone; nobody has re-measured the effect. Whether the reader's RTC still reads honestly `unset`
+is therefore an open question, not a fixed one — and if it does, the budget is no longer the place to
+look: `attempt_time_sync` withholds the send entirely while `may_distribute_time(clock.trust())` is
+false, which is exactly a station booted with no NTP.
 
 ### A node's own clock confidence never reaches the screen
 
