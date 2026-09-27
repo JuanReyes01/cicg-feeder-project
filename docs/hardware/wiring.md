@@ -8,6 +8,14 @@ the limit switch, and battery sensing. The individual pin assignments below are 
 not a record of the bench board; where the two differ the code wins (see `[env:trap]` in
 `platformio.ini`, and `docs/pending.md`). Not yet validated in the field.
 
+**Everything here is on jumpers, and that is the chosen stage, not a defect to nag about.** The
+prototype stays on jumper wires until it becomes a PCB; that is the named exit, and soldering a rig
+that is still being rewired weekly buys nothing. What the stage does cost is diagnostic, and it is
+worth knowing before reading a single row below: **a loose jumper disguises itself as a software
+bug.** It cost three false diagnoses in one day, because a wire that is ninety per cent connected
+produces a symptom that points straight at code — the reader goes quiet, or an SD write fails, and
+nothing anywhere reports a wire. Re-seat first, re-read the firmware second.
+
 The header this replaces read "draft, 2026-09-22. Proposed pinouts for the two devices at a feeder.
 Not yet built or verified on hardware." It was false from 2026-09-23 onward and stayed up anyway,
 contradicted further down by this file's own measured power topology. That is not a harmless stale
