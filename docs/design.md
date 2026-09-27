@@ -99,8 +99,9 @@ panels are planned for a later iteration.
 R8 is not a client request. It is inherited: the moment the Feather leaves the feeder, this firmware
 owns the data that years of study depend on.
 
-**R8 is not met today, and four places downstream of it read as though it were.** The node writes one
-file, `/sdcard/tag_reads_v2.csv`, header `tag,timestamp_utc,clock_trusted`, timestamps in ISO-8601
+**R8 is not met today. Four places downstream of it read as though it were, until they were corrected
+here on 2026-09-27** — the §2.1 R8 bullet below, §3.7 contract 2, P2's "Done when" cell and §4.1. The
+node writes one file, `/sdcard/tag_reads_v2.csv`, header `tag,timestamp_utc,clock_trusted`, timestamps in ISO-8601
 with a trailing `Z`. The analysis app's ingest spec pins `time` as `DD.MM.YYYY HH:MM:SS` ("MUST NOT
 be inferred") and takes unit, date and deployment from the path
 `rfid/<deployment>/<YYYYMMDD>_UnitNN.CSV`, calling any other root unparseable. Wrong root, no unit
@@ -215,11 +216,11 @@ figure is **20-24 Wh**, pending a discharge test. 1S is fixed: the packs were al
 so its rail is regulated **down** and never routed through 5 V: a buck-boost from the cell is ~90%,
 while boosting to 5 V and dropping through the board's AMS1117 is ~59%, and that regulator cannot
 work from a LiPo anyway. Details and part choices are in the reader's own
-[wiring](hardware/wiring.md#power) section — the only one of this document's three `#power` links
-aimed there on purpose. The other two now point at the measured single-board topology instead. They
-exist to show that the boost question is open, and `#power` lands on the section that says the 5 V
-rail exists only for the reader: a reader sent there to see an open question arrives at a confident
-answer to it.
+[wiring](hardware/wiring.md#power) section — the one `#power` link left in this document, aimed there
+on purpose, for the reader's own rail budget. Two more used to point here too; both were repointed
+2026-09-27 to the measured single-board topology instead, and that section's own text now says
+outright that whether the servo shares this boost is open, so a reader who lands on `#power` no
+longer mistakes the reader-only rail for a settled answer.
 
 **Order of magnitude, for later:** an ESP32 on Wi-Fi draws ~80-100 mA continuously, on LoRa ~40-50,
 and the reader is somewhere under 400 mA — bounded by the 0.4 A converter that carries it today,
@@ -247,7 +248,7 @@ carries the decision.
 
 | # | Question | Why it matters |
 |---|----------|----------------|
-| ~~1~~ | ~~What holds a trap armed — the servo or a mechanical latch?~~ | **Answered on the bench 2026-09-27: the mechanism latches over-centre and holds with the servo completely de-energised.** Verified by disconnecting the servo's power with the trap armed, repeatedly, and watching the cord stay trapped every time. The answer is in the end *neither*: the servo sets the latch and then has no further job, so the firmware drives the PWM only until the arm has had 3 s to settle and then releases the pin (`components/local_trap`, firmware commit `6773e51`) instead of holding a stop it cannot quite reach for as long as the trap is armed. This was the most expensive open item on the board — "a trap cannot go outside until the mechanism holds without power" — and it is closed by measurement, not by argument. What it does **not** prove: it is a property of *this* mechanism and not of the firmware, so a rebuilt, mirrored or re-horned arm has to be re-verified the same way; and it says nothing about whether the cord is actually on the arm, which is open question 5's remaining half. **The geometry that makes it work, measured by hand on this mechanism 2026-09-27 and not inherited:** rest at 70, armed at 50 — 20 degrees of travel, downward from rest — with no hold-backoff (`TRAP_CYCLE_ANGLE_REST`, `TRAP_CYCLE_ANGLE_ARMED`, set in `platformio.ini`'s `[env:trap]`, and `TRAP_CYCLE_HOLD_BACKOFF_DEG 0`). The prototype's inherited 0 was three and a half times this arm's real travel, so every sweep ended stalled against a stop it could never reach: that cost **two servos** before anybody measured the range, which is why the numbers are written down here and not only in a build flag. |
+| ~~1~~ | ~~What holds a trap armed — the servo or a mechanical latch?~~ | **Answered on the bench 2026-09-27: the mechanism latches over-centre and holds with the servo completely de-energised.** Verified by disconnecting the servo's power with the trap armed, repeatedly, and watching the cord stay trapped every time. The answer is in the end *neither*: the servo sets the latch and then has no further job, so the firmware drives the PWM only until the arm has had 3 s to settle and then releases the pin (`components/local_trap`, firmware commit `6773e51`) instead of holding a stop it cannot quite reach for as long as the trap is armed. This was the most expensive open item on the board — "a trap cannot go outside until the mechanism holds without power" — and it is closed by measurement, not by argument. What it does **not** prove: it is a property of *this* mechanism and not of the firmware, so a rebuilt, mirrored or re-horned arm has to be re-verified the same way; and it says nothing about whether the cord is actually on the arm, which is open question 5's remaining half. **The geometry that makes it work:** rest at 70, armed at 50 — 20 degrees of travel, downward from rest — with no hold-backoff (`TRAP_CYCLE_ANGLE_REST` and `TRAP_CYCLE_HOLD_BACKOFF_DEG 0`, both `components/trap_cycle/trap_cycle.h` header defaults, never overridden; `TRAP_CYCLE_ANGLE_ARMED=50` set in `platformio.ini`'s `[env:trap]`). Only armed was actually measured on this mechanism, jogged one degree at a time from rest until the cord caught, 2026-09-27 — rest and the hold-backoff are the client's own prototype defaults, kept because this mechanism happens to match them. The prototype's inherited 0 was three and a half times this arm's real travel, so every sweep ended stalled against a stop it could never reach: that cost **two servos** before anybody measured the range, which is why the numbers are written down here and not only in a build flag. |
 | 2 | What is the reader's range on the coil, in centimetres? | **Partly answered on the bench, 2026-09-23: the tag has to pass almost entirely through the coil.** That is centimetres, not tens of them, and it turns the feeder's geometry into part of the detection system: the coil has to encircle the exact spot where the bird puts its head, not sit near it. Still to measure properly, with the tag on the real mechanism. |
 | 3 | Is there a location with permanent power for the station? | The station listens continuously and is the one device that should not be on battery. |
 | ~~4~~ | ~~Does a trap fire on any tag in a shared list, or does each trap have its own?~~ | **Answered 2026-09-26: one list, shared by the whole network.** The study decides which animals matter, not the feeder. So `SET_TARGETS` may be broadcast to `0xFFFF` — the node's own `node_id` check admits it (`apps/reader/main.c`), and the station recomputes and re-pushes the shared list to every known trap on a roster edit, so editing "this trap's" targets edits every trap's. R3's per-trap versioning is unaffected: the list is one, only the *confirmation* is per trap. Full rationale: [messages.md open question 2](protocol/messages.md). |
@@ -445,9 +446,10 @@ and firmware small enough to be obviously correct.
 
    **Amended 2026-09-26 — the node no longer collapses anything.** This ruling was made to fit LoRa,
    where a visit costs 0.37 s of airtime and sending thirty reads for one hummingbird is impossible.
-   The deployment is not LoRa: Wi-Fi reaches every feeder, and the bench link is a USB cable where a
-   frame costs 4 ms. The constraint that justified aggregating is gone, so the node reports **every
-   read**, and computing visits from them belongs to the analysis application on the computer.
+   The deployment is not LoRa: the flashed transport is ESP-NOW to a gateway ESP32 and a USB cable
+   from there, where a frame costs about 4 ms. The constraint that justified aggregating is gone, so
+   the node reports **every read**, and computing visits from them belongs to the analysis application
+   on the computer.
 
    The reason that is the right place, and not merely the affordable one: **the gap that ends a visit
    is a biological parameter, not a firmware constant.** Twenty seconds of silence may end a visit
@@ -668,6 +670,7 @@ flowchart LR
     P5 --> P6["P6<br/>Power and solar"]
     P2 -.->|"gates"| DEPLOY(["A Feather may be<br/>retired from a feeder"])
     P4 --> P7["P7<br/>Board and enclosure"]
+    P7 --> P5
     P7 -.->|"gates"| OUTSIDE(["A trap may go<br/>outside, in a box"])
 ```
 
