@@ -108,7 +108,7 @@ from the frame instead of assuming seven.
 | RTC INT | — | Not wired. The wing jumpers it to its pin `5`, and we only read the time — no alarms. It must **not** go to GPIO4, which the RFID module's LED already holds |
 | LoRa CS / RST / DIO0 | *reserved:* 17 / 16 / 13 | Not wired in the prototype; kept free for P5 |
 | Cell voltage | **GPIO34** | ADC1 through a divider — **ADC2 is unusable while Wi-Fi is on** |
-| Servo signal | **GPIO26** | `[env:trap]` only: `SERVO_GPIO` in `apps/reader/main.c`, under `READER_LOCAL_SERVO`. On the live single board the servo hangs off this board's own rail and ground — see the power section below |
+| Servo signal | **GPIO26** | `[env:trap]` only: `SERVO_GPIO` in `apps/reader/main.c`, under `READER_LOCAL_SERVO`. On the live single board the servo hangs off this board's own rail and ground — see the power section below. The arm's measured travel, and why this pin can command an angle but never read one back, are in "The arm: measured geometry" below |
 | Status LED | **GPIO2** | The devkit's onboard LED, driven as an output by `apps/reader/main.c` (`status_led_gpio_init()`, written every loop pass). **Taken, not free** — including on the single-board trap, since `[env:trap]` builds this same app. Overridable with `-DSTATUS_LED_GPIO`. Same pin as Device 2's status LED below; distinct boards, so not a collision |
 
 ### The wire is on GPIO14
@@ -218,7 +218,7 @@ checking it against Device 1's pinout first is how GPIO33 below became a hazard.
 | Arm button | **GPIO33** | Retired two-board configuration only (`[env:release]`). Internal pull-up, wired to GND. The person places the cord and presses it; the servo winds to its stop and holds |
 | ~~Trigger button~~ | ~~GPIO32~~ | Gone. A target tag read by the reader fires the trap now — there is nothing left for a person to press at fire time |
 | Cell voltage | GPIO34 | ADC1 through a divider, so it can report it cannot fire. The divider goes on the **cell**, ahead of any boost — after a boost it reads a flat 5 V. **Not wired yet** — see `docs/pending.md` |
-| Limit switch | — | Not wired. `wall_reached()` in `components/trap_cycle` is the one function it lands in; until then the firmware knows the sweep finished, not that the arm met the wall |
+| Limit switch | — | Not wired, on either board. `wall_reached()` in `components/trap_cycle` is the one function it lands in; until then the firmware knows the sweep it commanded finished, not that the arm met the wall — and it cannot learn that from the servo, whose position loop closes inside its own case. See "The servo cannot tell the firmware where the arm is" below |
 | Status LED | GPIO2 | Onboard on most devkits |
 | Radio | — | ESP-NOW uses the ESP32's built-in 2.4 GHz radio; no module, no pins |
 
@@ -305,6 +305,73 @@ flowchart LR
   alone.
 - **Inside this device, everything shares a ground.** The PWM line is a signal and a signal needs a
   reference. A servo on this project once buzzed without moving for exactly this reason.
+
+---
+
+## The arm: measured geometry (2026-09-27)
+
+Every number in this document above this line is electrical — pins, rails, volts, amps. These are
+mechanical, and until today they lived in no document at all, only in `platformio.ini` comments. They
+were **measured by hand on this mechanism**, not inherited from the client's prototype, and the wrong
+value here cost two servos.
+
+| What | Value | Where it is set |
+|---|---|---|
+| Rest — held on boot, and where a release returns to | **70°** | `TRAP_CYCLE_ANGLE_REST`, `components/trap_cycle/trap_cycle.h` |
+| Armed | **50°** | `-DTRAP_CYCLE_ANGLE_ARMED=50` in `[env:trap]`, `feeder-node-firmware/platformio.ini` |
+| Hold backoff — how far the arm relaxes off the wall before holding | **0°** | `TRAP_CYCLE_HOLD_BACKOFF_DEG`, the header default, not overridden |
+| Travel | **20°, downward from rest** | derived: rest → armed |
+
+**Firing is that same 20° back to rest, in one step.** `TRAP_CYCLE_ANGLE_FIRED` equals rest, arming
+advances 1° per tick so the arm does not slam into the wall, and `trap_cycle_on_fire()` commands the
+whole way back at once. So the fire sweep is the larger current transient of the two, which is why
+the power section above aims its settling test there.
+
+The backoff being 0 means the arm holds *at* the wall rather than relaxing a degree or two off it.
+That is the prototype's own behaviour and it is kept deliberately: whether the cord stays caught
+while the arm backs off is a property of the mechanism, not of the code, and on this mechanism it did
+not need testing because the linkage latches (below) and the firmware stops driving the PWM
+altogether.
+
+**The number that cost two servos was 0.** `TRAP_CYCLE_ANGLE_ARMED`'s inherited default is 0 — the
+*servo's* own mechanical end, not any mechanism's arm position. On this arm that is three and a half
+times the real travel, so every arming sweep ended pushing at a stop it could never reach, and two
+servos died before anybody measured the range. The measurement that replaced it was made by jogging
+one degree at a time from rest with the servo watched, never by commanding a guess. Note which builds
+still carry the 0: `[env:release]` and `[env:release_selftest]` do not pass the flag, so flashing
+either onto a board wired to a real arm reintroduces exactly that stall — and the self-test one
+sweeps three times at boot, which is the environment documented as the way to *prove* a servo.
+Pass that mechanism's own measured value.
+
+**The numbers live in `platformio.ini` and this table reports them.** If the two disagree the code
+wins and this table is wrong, the same rule as the pinouts above. Do not flash a spare board from a
+document.
+
+### The servo cannot tell the firmware where the arm is
+
+Not "has not been measured yet" — **cannot**, and the reason is physical. A hobby servo closes its
+position loop *inside its own case*: the potentiometer on the output shaft feeds the servo's own
+controller, and the case brings out three wires — power, ground, and PWM going **in**. There is no
+wire out. This board can command an angle. It can never read one.
+
+So the firmware knows the angle it *commanded* and nothing else. `wall_reached()` in
+`components/trap_cycle/trap_cycle.c` compares the component's own `angle` variable against the
+compile-time `TRAP_CYCLE_ANGLE_ARMED` — a number it set itself, checked against a constant. An arm
+that is blocked, mis-mounted or mirrored reports nothing at all; the servo answers by drawing more
+current, silently. The two dead servos are the evidence that the feedback never reaches code: the
+firmware was satisfied the whole time.
+
+**The fix is a limit switch on one GPIO**, and the code is already shaped for it — `wall_reached()`
+is the single seam it lands in, taking a caller-resolved boolean the way `button_debounce.h` already
+does for its own GPIO reads. It is wired on neither board today. Device 2's pinout carries the row;
+on the single-board trap a free pin has to be chosen and named first, the same unfinished problem as
+the arm button above, and this document does not name one.
+
+**Stall-current sensing and timing heuristics are the wrong next step**, and they are what a sentence
+like "the arm position has not been measured" invites: a week of instrumentation inferring a
+mechanical fact from an electrical proxy, in place of a switch that costs cents and one free pin. The
+arm's position is not observable from this board. The work is to make it observable, not to estimate
+it.
 
 ---
 
