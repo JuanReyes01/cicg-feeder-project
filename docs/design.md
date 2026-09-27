@@ -270,8 +270,10 @@ flowchart TB
         F1["Plain feeder<br/>still a Feather logger, untouched"]
     end
 
+    GWB["Gateway ESP32<br/>env:gateway"]
+
     subgraph station["Field station — permanently powered"]
-        GW["Gateway"]
+        LINK["Station link"]
         UI["Local UI<br/>arm · targets · alerts"]
         ST["Storage"]
     end
@@ -279,19 +281,31 @@ flowchart TB
     OP(["Operator"])
     AN["Analysis app<br/>desktop, off-site"]
 
-    T1 -.->|"radio: events"| GW
-    T2 -.->|"radio: events"| GW
-    GW --> UI
-    GW --> ST
+    T1 -.->|"ESP-NOW: events"| GWB
+    T2 -.->|"ESP-NOW: events"| GWB
+    GWB -->|"USB serial"| LINK
+    LINK --> UI
+    LINK --> ST
     UI --> OP
     T1 -->|"SD card, collected by hand"| AN
     F1 -->|"SD card, collected by hand"| AN
     ST -->|"event exports"| AN
 ```
 
-Only trap nodes join the network. Feeders without a trap keep their Feather loggers and are not part
-of this project: every requirement R1-R6 is about traps, and rebuilding loggers that already work
-buys nothing.
+Only trap nodes and one gateway board join the network, and every board is pinned to the same
+compiled-in `TRIGGER_LINK_CHANNEL` (`trigger_link.h`) — a gateway flashed on a different channel
+boots, logs that it is up, and silently hears nothing. Feeders without a trap keep their Feather
+loggers and are not part of this project: every requirement R1-R6 is about traps, and rebuilding
+loggers that already work buys nothing.
+
+**The gateway is a third board, and it is not at a feeder.** It sits at the station with a USB cable
+into it and bridges the station link in both directions: ESP-NOW on the field side, USB serial on the
+station side, which the station reads as `--transport serial` without knowing a gateway exists. It is
+one per site, not one per trap — `components/gateway_route` maps up to ten traps onto that one USB
+port. It was missing from this document entirely until 2026-09-27, which is the
+expensive kind of omission: a station cannot speak ESP-NOW by itself, so anyone who provisioned
+hardware from the diagram above ended up with a station that hears nothing from any trap and no hint
+of what the missing piece was.
 
 ### 3.2 Responsibilities
 
@@ -299,7 +313,8 @@ buys nothing.
 |-----------|------|--------------|
 | Device 1, reader | Reading tags, timestamping, the SD record, the target list, the armed state, the decision to fire, both radio links | The servo. It asks; it does not move anything. |
 | Device 2, release | Moving the servo when its paired reader says so, and reporting its own health | Any decision. It has no tag list, no clock and no opinion. |
-| Field station | Gateway to the readers, operator UI, alert delivery, event storage, config distribution | Scientific analysis, and firing traps |
+| Device 3, gateway | Bridging the station link: ESP-NOW frames to USB serial and back, COBS only on the USB hop | Any interpretation of what it carries. It reads only `node_id`, to route a downlink, and originates one message of its own (`GATEWAY_PRESENT`) |
+| Field station | The station end of the station link, operator UI, alert delivery, event storage, config distribution | Scientific analysis, and firing traps |
 | Analysis app | Visits, presence, returns, exports, quality reporting | Anything real-time or device-facing |
 
 **Amended 2026-09-27 — the live configuration is one board, and this table describes the
@@ -549,7 +564,7 @@ flowchart LR
 | P1 | Trigger link | A tag in device 1's NVS target list makes device 2 fire its servo over a paired, acknowledged ESP-NOW link, with no station involved | R2 |
 | P2 | Logging | Readings land on the SD card in the ingest format, with RTC time, and survive power cuts | R8 |
 | P3 | Talking to the station | Capture alert, heartbeat and release health, acknowledged and retried, cursor-based catch-up | R4, R5 |
-| P4 | Field station | Raspberry Pi gateway with a local UI: arm and disarm, edit targets, see alerts and armed state, poll for backlog | R3, R4, R5 |
+| P4 | Field station | A Raspberry Pi station with a local UI — arm and disarm, edit targets, see alerts and armed state, poll for backlog — reached by the traps through a USB-attached gateway ESP32 (`[env:gateway]`), flashed on the same `TRIGGER_LINK_CHANNEL` as every other board. The Pi is not the gateway: it cannot speak ESP-NOW | R3, R4, R5 |
 | P5 | Range and scale | The site is surveyed, the transport is chosen on that evidence, ten feeders in the field | R1, R6 |
 | P6 | Power | Budget measured, solar, charging, configurable sleep policy | R7 |
 
