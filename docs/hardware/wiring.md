@@ -171,9 +171,11 @@ answered — the servo is absent from the diagram below because in the two-board
 this board at all. For the live board, including the measurement that puts the servo on a 5 V rail
 and the still-open question of whose boost that is, see
 [Power on the live single-board trap](#power-on-the-live-single-board-trap-measured-2026-09-27)
-below. Pointers elsewhere in the doc set aim `#power` at this heading; at least two of them mean that
-section, and a reader who lands here instead finds a confident answer to the question they were sent
-to see left open.
+below. One pointer elsewhere in the doc set (`design.md`'s Rails paragraph) aims `#power` at this
+heading on purpose, for the reader's own rail budget. Two more used to land here by mistake; both
+were repointed 2026-09-27 to that section below instead, and that section's own text now says outright
+that the boost-sharing question is open, so a reader who lands on `#power` no longer finds a settled
+answer where one was left open.
 
 ```mermaid
 flowchart LR
@@ -318,12 +320,15 @@ flowchart LR
   fired the trap is already recorded, by definition, and what the sweep can swallow is what happens
   after, which is not the research target. The sag is still worth knowing about, because a reader that
   browns out is silent about it; the arming sweep simply is not where it costs data.
-- **The test that settles it needs no hardware change**, but aim it at the right sweep. The arming
-  sweep is the convenient probe — it lasts seconds, a person can pass a tag across the antenna on cue,
-  and reads that vanish inside the window and return after it confirm the shared rail. That proves the
-  rail, not a hazard. The sweep to test for consequence is **fire**, where `trap_cycle_on_fire()`
-  commands the whole 20° back to rest in one step instead of 1° per tick, so its transient is the
-  larger of the two. A multimeter will not show either — a DMM averages and the sag is milliseconds.
+- **The test that settles the shared-rail question needs no hardware change.** The arming sweep is
+  the convenient probe — it lasts seconds, a person can pass a tag across the antenna on cue, and
+  reads that vanish inside the window and return after it confirm the shared rail. That proves the
+  rail, not which sweep costs more current. Which of the two draws the larger transient is **not
+  established**: `trap_cycle_on_fire()` commands the whole 20° back to rest in one step where arming
+  advances 1° per tick, but `trap_cycle.h`'s own argument is that a motor's peak is at start-up
+  regardless of degrees travelled — which would make arming's twenty ticked start-ups at least as
+  costly as fire's one, not less. A multimeter will not show either — a DMM averages and the sag is
+  milliseconds. Test both sweeps, not only the convenient one.
 - **Fix, in order, if it is shared**: (1) give the servo its own rail, so its sag cannot reach the
   reader; (2) a 470-1000 µF electrolytic across the servo's own V+/GND, which supplies the inrush
   locally instead of pulling it through a converter. The third fix this list used to carry — the
@@ -340,9 +345,12 @@ flowchart LR
 ## The arm: measured geometry (2026-09-27)
 
 Every number in this document above this line is electrical — pins, rails, volts, amps. These are
-mechanical, and until today they lived in no document at all, only in `platformio.ini` comments. They
-were **measured by hand on this mechanism**, not inherited from the client's prototype, and the wrong
-value here cost two servos.
+mechanical, and until today they lived in no document at all, only in `platformio.ini`'s `[env:trap]`
+comment and `components/trap_cycle/trap_cycle.h`'s own header. Only one of the four below was actually
+**measured by hand on this mechanism** — armed, jogged one degree at a time from rest until the cord
+caught, because the wrong value here cost two servos. Rest and the hold backoff are the client's own
+prototype defaults, kept because this mechanism happens to match them, not because anybody
+re-measured them.
 
 | What | Value | Where it is set |
 |---|---|---|
@@ -351,10 +359,18 @@ value here cost two servos.
 | Hold backoff — how far the arm relaxes off the wall before holding | **0°** | `TRAP_CYCLE_HOLD_BACKOFF_DEG`, the header default, not overridden |
 | Travel | **20°, downward from rest** | derived: rest → armed |
 
+**These numbers describe this servo horn on this mechanism, not a property of the design.** Which real
+position an angle maps to depends on how the horn sits on the spline: on the bench 2026-09-27 a
+replacement servo made the arming sweep travel *away* first, because `servo_init()` parks at REST and
+that number was no longer where rest was for the new mounting. Swap the servo, remount the horn or
+rebuild the arm, and these four numbers have to be re-measured the same way — jogged from rest with
+the arm watched — not assumed to carry over.
+
 **Firing is that same 20° back to rest, in one step.** `TRAP_CYCLE_ANGLE_FIRED` equals rest, arming
 advances 1° per tick so the arm does not slam into the wall, and `trap_cycle_on_fire()` commands the
-whole way back at once. So the fire sweep is the larger current transient of the two, which is why
-the power section above aims its settling test there.
+whole way back at once. Which of the two sweeps draws the larger current transient is **not
+established** — see the power section above, where `trap_cycle.h`'s own model argues the opposite of
+the obvious guess.
 
 The backoff being 0 means the arm holds *at* the wall rather than relaxing a degree or two off it.
 That is the prototype's own behaviour and it is kept deliberately: whether the cord stays caught
@@ -465,10 +481,13 @@ holds the trap armed is the linkage, not servo torque, and it holds with the ser
 de-energised.
 
 That was the condition this section demanded, so what it demanded is kept below as history rather
-than as work still owed. It read: `TRAP_CYCLE_ARMED` means the servo is *holding against its
-mechanical end*, with the PWM signal driving continuously; on a bench that is fine, but in the field
-a trap sits armed for hours or days, and a servo pushing against a stop draws a stall-level current
-the whole time and heats up — measured 2026-09-26 on the 4×AA pack of the day (since retired, see the
+than as work still owed. It read: "Today `TRAP_ARMED` means the servo is *holding against its
+mechanical end* (`src/main.c`), with the PWM signal driving continuously. On a bench that is fine. In
+the field it is not: a trap sits armed for hours or days, and a servo pushing against a stop draws a
+stall-level current the whole time and heats up. A 4×AA pack would not survive a day of it." Both the
+symbol and the file were wrong: `TRAP_ARMED` names nothing in this firmware and `src/main.c` is a
+27-line entry-point dispatcher — the real name is `TRAP_CYCLE_ARMED`, in `components/trap_cycle`, and
+the brownout it describes was measured 2026-09-26 on the 4×AA pack of the day (since retired, see the
 power section above), where the release board browned out and rebooted at the end of the arming
 sweep, the measurement `components/trap_cycle/trap_cycle.h` still cites. The remedy it asked for was a
 latch, a detent or an over-centre linkage, so that the servo moves, the firmware stops driving the
