@@ -185,20 +185,32 @@ been "the rule these mostly come back to" (bottom of this file) all over again, 
 test that fails if a stored count is ever substituted for the live query
 (`tests/adapters/test_specimens.py::test_last_seen_tracks_a_new_event_with_no_update_to_the_specimen_row`).
 
-### The antenna only reports captures, not visits
+### ~~The antenna only reports captures, not visits~~ Built 2026-09-27
 
-The RFID module reads every tag that passes, and today the node throws away everything that is not a
-target. `VISIT` (0x03) exists in the protocol and is not implemented.
+The node no longer discards a non-target read. Every tag the module produces goes into
+`components/reads_batch` and leaves as a `READS` (0x06) uplink — batched, flushed on 17 reads, 3 s, or
+a change in whether the node's clock can be trusted, so a feeder visited steadily does not spend one
+frame per bird. The station unpacks each batch into its own row (`Store.append_batch`, one dedup per
+frame and N inserts in one transaction) and serves them at `GET /api/reads`, grouped by tag on the
+page.
 
-This is the difference between a trap that announces catches and a feeder that is a permanent
-observation instrument. The second is worth far more to the study, and the reads are already
-arriving — they are simply discarded.
+That is the difference this entry was asking for: the feeder is now a permanent observation
+instrument, not only a trap that announces catches. `VISIT` (0x03) as a distinct per-read message
+stayed unimplemented and is not needed — `READS` carries the same information in fewer frames.
 
 ### Target lists are a `#define`
 
-`SET_TARGETS` (0x83) was not implemented on the node as of the last check from this side; the
-firmware half is another agent's work, in progress in parallel, and this note cannot say whether it
-has landed — check `feeder-node-firmware` directly rather than trusting this line.
+**The node half landed 2026-09-27.** `SET_TARGETS` (0x83) is implemented in
+`components/target_list` — `seq`/`seq_total` reassembly, applied only on a complete set, and persisted
+in NVS rather than held in RAM. NVS was chosen deliberately: a list kept only in RAM has to be
+re-pushed after every power cut, and that post-boot uplink is exactly what used to vanish into the
+`msg_id` fault above. Proven on the bench the same day — the reader prints `targets: restored version
+3, 1 tags, from NVS` on a cold boot.
+
+What is still missing is the other direction: there is no `GET_TARGETS`. The station can *detect* a
+`targets_version` mismatch but cannot read back what a node actually holds, so a freshly-started
+station shows an empty `targets` array for a trap that is in fact hunting a tag. That is the remaining
+gap, and it is smaller than this entry's original one.
 
 What changed on the station side 2026-09-26 (previous section): the "operator side" this line used to
 describe was one hex textarea per trap. It is now a shared specimen roster — `messages.md`'s open
