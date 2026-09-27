@@ -34,5 +34,18 @@ versioned in this repository.
 
 ## Status
 
-Prototype. The trap fires from two buttons; the reader is not yet wired to an ESP32; the station
-does not exist yet. See the roadmap in the architecture document.
+Prototype, as of 2026-09-27. The trap is a single ESP32 (`[env:trap]`): the RFID reader and the
+servo on one board, reporting over ESP-NOW to a gateway ESP32 that bridges to the station over USB
+serial (`feeder-station --transport serial`). Arming is a station command, not a button at the
+feeder. The station runs and serves its page. The two-board reader + release split still builds
+(`[env:reader]`, `[env:release]`) but is not the live configuration. Still on jumpers, and not yet
+validated in the field. See the roadmap in the architecture document.
+
+The line this replaces said the trap fired from two buttons, the reader was not yet wired to an
+ESP32, and the station did not exist. Every clause was true when it was written on 2026-09-22 and
+none of them survived the week. That is worse than merely out of date: it is the first status a new
+contributor or the client reads, and it told them there was no station to start and no reader to
+talk to, so it sent them looking for a bench rig that had already been dismantled. Three of the four
+stale claims that cost real time on 2026-09-27 had exactly this shape — state that was true once,
+presented as true now. The date above is there so the next reader can weigh this line's age instead
+of trusting it.
