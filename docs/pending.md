@@ -250,6 +250,70 @@ whether the Adalogger already carries one before buying anything.
 
 ## Blocks the study, not the hardware
 
+### The node's SD card is not in the format the analysis pipeline ingests
+
+**`design.md` records this requirement as already met, in five places, and it is false in every
+dimension.** Recorded here 2026-09-27, having never been recorded anywhere. This is the more
+dangerous direction of the defect at the bottom of this file: not work listed as missing, but work
+listed as done.
+
+`design.md` §3.7 names exactly two contracts. The first is the wire protocol. The second is the raw
+file format between the node and `feeder-analysis`, and §3.7 says of it: *"The node does not invent a
+format: it writes the CSV layout the analysis app already ingests."* It does invent one, deliberately
+and with a sixty-line argument. Side by side:
+
+| | what the node writes | what the ingest spec requires |
+|---|---|---|
+| path | one ever-growing `/sdcard/tag_reads_v2.csv` | `rfid/<deployment>/<YYYYMMDD>_UnitNN.CSV`; any other first path segment is *unparseable* |
+| unit, date, deployment | nowhere on the card — not a column, not in the filename | derived from that path and filename, never from the rows; a file with no unit token is ledgered `unit_unparseable` |
+| time column | `timestamp_utc`, ISO-8601 with a trailing `Z` | `time`, parsed as `DD.MM.YYYY HH:MM:SS`, month/day order *"MUST NOT be inferred"* |
+| a read taken with no clock | an **empty** timestamp field, on purpose | dropped, ledgered `empty_time_or_tag` |
+| `clock_trusted` | a third column carrying exactly that fact | no such column; dedup keys on `(tag, unit, time)` |
+| tag | 14 uppercase hex characters | the one dimension that already agrees — BioMark splits those 14 as 4 + 10 |
+
+(`components/sd_record/sd_record.h:86` and `apps/reader/main.c`'s `SD_RECORD_PATH` for the left
+column; `feeder-analysis/openspec/changes/rfid-pipeline-refactor/specs/raw-ingest/spec.md` for the
+right.)
+
+**Neither side is wrong on its own, which is why this is a decision and not a bug.** `sd_record.h`
+argues its format at length and the arguments hold: ISO-8601 sorts lexicographically in the same
+order it sorts chronologically, and an empty cell is the honest rendering of *"this happened and
+nobody knows when"* — writing `1970-01-01T00:00:00Z` there would be this file's closing rule wearing
+a new hat, a default standing in for a fact the system does not have. The ingest spec pins
+`DD.MM.YYYY` because it is reading files a Feather wrote for years, against a parity gate that proves
+it agrees with the legacy pipeline. What nobody has decided is **which side moves** — and five
+sentences in `design.md` say the decision was never needed.
+
+What the claim costs, which is why this sits in this section rather than lower: **P2 is the phase
+that gates retiring the Feathers** (*"no Feather comes out of a feeder until this firmware writes
+files the pipeline accepts"*), its "Done when" reads *"readings land on the SD card in the ingest
+format"*, R8 states the CSV layout is inherited rather than invented, and §4.1 nominates
+`feeder-analysis`'s parity gate as the acceptance test. Read as written, one of three things happens:
+somebody declares P2 done and pulls a Feather; or somebody spends the multi-day parity run diffing
+two SD cards that cannot be compared at all, and reads the result as a firmware bug; or somebody
+"fixes" the firmware to match the spec and destroys the empty-timestamp and `clock_trusted` design on
+the way out, because no document said it was deliberate.
+
+Nothing on the receiving side knows a second producer exists, either.
+`rg -i 'esp32|station|node firmware|sd card|clock_trusted|timestamp_utc'` over `feeder-analysis`'s
+README, its `docs/` and its raw-ingest spec returns zero hits: the app that owns one end of this
+contract has never been told the other end changed hands.
+
+**Fix**: the decision, recorded, before any parity run is scheduled. Three candidates, none free:
+
+1. **The node writes the legacy layout** — one file per unit per day under `rfid/<deployment>/`, with
+   `DD.MM.YYYY`. Cheapest for analysis, and it costs the honest empty timestamp, because the legacy
+   format has no way to say "no clock yet" that is not a lie about the date.
+2. **A converter on the station or analysis side** — the station already exports CSV and is the one
+   box with a trusted clock and a node identity for every row. The card stays honest; the pipeline
+   gains a second entry point to keep working.
+3. **The ingest spec grows a third raw convention** — it already carries two (`rfid/` and `backup/`),
+   so this is a known shape of change there rather than a new one.
+
+Until that is decided and R8, §3.7, P2 and §4.1 are corrected **together** — they are one claim in
+five places — the honest statement is that the node's card is not yet the scientific record the
+pipeline ingests, and no Feather can be retired on the strength of it.
+
 ### ~~The station has one kind of storage and needs two~~ Station half built 2026-09-26
 
 Decided 2026-09-26, built the station side the same day. The study wants two things: **which
