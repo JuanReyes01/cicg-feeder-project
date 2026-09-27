@@ -695,8 +695,20 @@ before.
   being parsed to the release confirming, over ESP-NOW on the bench. The radio hop that ruling 1
   worried about costs almost nothing against an animal that feeds for seconds.
   **The caveat that keeps this honest:** that figure ends when the servo is *commanded*, not when the
-  arm has *moved*. A servo takes on the order of a hundred milliseconds to travel, and that has not
-  been measured. The electrical path is proven fast; the mechanical one is still an unknown.
+  arm has *moved*. A servo takes on the order of a hundred milliseconds to travel, and **nothing on
+  this board can see it happen** — which is a stronger statement than the "that has not been
+  measured" this bullet carried until 2026-09-27, and the correction matters more than the missing
+  number. A hobby servo closes its position loop *inside the servo*, on a potentiometer with no wire
+  out: three wires, PWM in, nothing back. `wall_reached()` in `components/trap_cycle` compares the
+  firmware's own commanded angle against a constant, so what the firmware knows is the angle it
+  *asked for*, permanently. A blocked arm answers by drawing more current and saying nothing at all;
+  the two servos this project has already killed are the evidence that the feedback never reaches the
+  code. "Not measured" reads as an invitation to go and measure it — stall-current sensing, travel
+  timing heuristics, reading the servo back — which is a week of instrumentation aimed at a signal
+  that is not present on the board. The one route that exists is a **limit switch on a spare GPIO**,
+  and the code is already shaped for it: a single function decides whether the wall was reached, and
+  it is the only thing that would have to start asking a pin. The electrical path is proven fast; the
+  mechanical one is not slow-and-unknown, it is unobservable from here until that switch is wired.
 - **Keep the station link behind an interface** from P3, so P5 swaps ESP-NOW or Wi-Fi for LoRa
   instead of rewriting the device.
 - **Flush every reading to the SD card** rather than buffering in RAM, and treat a failed write as a
