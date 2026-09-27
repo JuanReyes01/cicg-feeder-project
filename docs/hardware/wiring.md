@@ -179,7 +179,7 @@ checking it against Device 1's pinout first is how GPIO33 below became a hazard.
 | Signal | ESP32 | Note |
 |---|---|---|
 | Servo signal | **GPIO26** | `SERVO_GPIO` in `apps/release/main.c` for this two-board split, and the same pin in `apps/reader/main.c` under `READER_LOCAL_SERVO` (`[env:trap]`), which is the live single-board trap. Not in `src/main.c` — that is only the entry-point dispatcher |
-| Arm button | **GPIO33** | Internal pull-up, wired to GND. The person places the cord and presses it; the servo winds to its stop and holds |
+| Arm button | **GPIO33** | Retired two-board configuration only (`[env:release]`). Internal pull-up, wired to GND. The person places the cord and presses it; the servo winds to its stop and holds |
 | ~~Trigger button~~ | ~~GPIO32~~ | Gone. A target tag read by the reader fires the trap now — there is nothing left for a person to press at fire time |
 | AA pack voltage | GPIO34 | ADC1 through a divider, so it can report it cannot fire. **Not wired yet** — see `docs/pending.md` |
 | Limit switch | — | Not wired. `wall_reached()` in `components/trap_cycle` is the one function it lands in; until then the firmware knows the sweep finished, not that the arm met the wall |
@@ -188,6 +188,23 @@ checking it against Device 1's pinout first is how GPIO33 below became a hazard.
 
 No reader, no SD, no RTC, no LoRa. That is the point: the decision lives in device 1, so this
 firmware stays small enough to be obviously correct.
+
+**On the live single-board trap, GPIO33 must not carry a button.** There it is the microSD chip
+select — `SD_CS_GPIO` in `apps/reader/main.c`, handed to `slot_config.gpio_cs` — which is the same
+assignment this document already makes in Device 1's own pinout above. The firmware states the
+premise the two assignments relied on: "SD_CS_GPIO here, ARM_BUTTON_GPIO there — two ESP32s that
+share no wire at all". One board removes that premise, and the row above stood unqualified through
+it. A button pressed on GPIO33, or a marginal jumper on it, pulls the chip select low or leaves it
+floating mid-transaction and corrupts or kills the SD record — the scientific record R8 exists to
+protect. The button is also dead there: nothing in the single-board build reads an arm button.
+Arming is a station command (`STATION_MSG_ARM` / `STATION_MSG_DISARM`, handled in
+`apps/reader/main.c`), not a press at the feeder.
+
+If a physical arm button is still wanted on the one-board trap, a free pin has to be chosen and
+named first, and this document does not name one yet. The firmware's own list of that board's taken
+pins — 21/22 RTC, 18/19/23/33 SD, 14-or-27 reader RX, 25 reader power, 4 reader LED, 2 status LED —
+ends by calling GPIO26 free, and GPIO26 is the servo in this build. That comment's "free" no longer
+holds, and nothing in the tree establishes a replacement, so nothing is written here as one.
 
 ---
 
