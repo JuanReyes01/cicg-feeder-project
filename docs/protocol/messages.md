@@ -36,10 +36,28 @@ There are two radio links in this system, and they are not the same thing:
 | What matters | **latency**, in milliseconds | **delivery**, over minutes or hours |
 | Retry | immediately, a few times, then fault | backoff, indefinitely for a capture |
 
+**The live trap is one board, as of 2026-09-27.** `[env:trap]` builds `-DREADER_LOCAL_SERVO
+-DSTATION_LINK_GATEWAY`: the RFID reader and the servo are on the same ESP32, the servo on its own
+GPIO26, and there is no paired device 2 — so no trigger-link traffic to a release exists in that
+build. The same ESP-NOW radio and the same `TRIGGER_LINK_CHANNEL` instead carry the station link to a
+gateway ESP32 (`LINK_MSG_STATION_UPLINK` / `LINK_MSG_STATION_DOWNLINK`), which bridges to the station
+over USB serial without parsing a frame. There are still **two** links, and the station link's row
+above is still right about its endpoints: the gateway is that link's "ESP-NOW on the bench"
+transport, not an endpoint of it. The two-device split still compiles (`[env:release]`,
+`[env:reader_gateway]`) and most of this document still describes it — it is a documented
+alternative, not the live configuration.
+
+The table above went on presenting the two-board split as *the* architecture after the boards were
+rewired, while the only record of the change sat struck through at the bottom of this file in open
+question 3. What that costs: someone debugging an armed trap in the live build waits for a
+release-unreachable `Fault` this build can never raise, or goes looking for a second board and a
+`PING`/`RELEASE_STATE` exchange that is not compiled into it.
+
 They share this document's frame format so one parser serves both, but they are separate code paths
 with separate budgets. Merging them is a mistake that gets expensive later.
 
-The trigger link's catalogue is small, and lives in its own section at the end.
+The trigger link's catalogue is small, and lives in its own section at the end — together with the
+four values the gateway role added to that same channel and that same `msg_type` space.
 
 ## Scope and principles
 
@@ -220,7 +238,12 @@ A `CAPTURED` message never waits for a turn.
 - **A node never depends on the station to be safe.** If the link is down, an armed trap stays armed
   and keeps working, and a fired trap keeps trying to tell someone.
 
-## The trigger link, device 1 ↔ device 2
+## The trigger link's channel: device 1 ↔ device 2, and device 1 ↔ device 3
+
+**The 0xA0–0xA5 catalogue below, and all four rules under it, describe the two-board build only.** In
+the live single-board `[env:trap]` there is no release peer to talk to, and the code that would talk
+to one is not compiled. The 0xA6–0xA9 gateway values at the end of this section share the same
+channel and the same `msg_type` space, and *are* live in that build.
 
 Same frame, different rules. One reader is paired with exactly one release, by MAC address. A release
 obeys nobody else.
@@ -247,9 +270,39 @@ Rules:
 - **`fire_id` makes `FIRE` idempotent.** A repeated `FIRE` with an id the release has already
   executed is acknowledged, not obeyed twice.
 - **The reader pings its release on a heartbeat.** A release that stops answering makes the trap
-  report `Fault` upstream: a trap that cannot fire must never be shown as armed.
+  report `Fault` upstream: a trap that cannot fire must never be shown as armed. In the single-board
+  `[env:trap]` build there is no release to ping: `has_remote_release` is a compile-time `false` and
+  `maybe_ping_for_release()` is not compiled at all (`apps/reader/main.c`), so
+  `STATION_FAULT_RELEASE_UNREACHABLE` can never be raised there. Do not wait for it when debugging an
+  armed trap in that build.
 - **The release never decides anything.** It holds no tag list, no arm state and no clock. If it
   receives a `FIRE`, its paired reader already decided.
+
+### The gateway link, device 1 ↔ device 3
+
+Added to this catalogue 2026-09-27. These four values were allocated in
+`components/link_frame/link_frame.h` and were live in `[env:trap]` before they were written down here
+— `link_frame.h`'s own comment had been asking for these rows "before a field build ships". They are
+how every frame reaches the station in the live configuration.
+
+| Type | Direction | Name | Payload |
+|------|-----------|------|---------|
+| `0xA6` | 1 → 3 | `GATEWAY_HELLO` | — — broadcast while no gateway MAC is known yet, the same shape `PING` uses for release discovery |
+| `0xA7` | 3 → 1 | `GATEWAY_PRESENT` | — — existence is the whole message. Only a gateway ever answers, and it answers for itself, never on a trap's behalf |
+| `0xA8` | 1 → 3 | `STATION_UPLINK` | an entire, untouched station-protocol frame |
+| `0xA9` | 3 → 1 | `STATION_DOWNLINK` | an entire, untouched station-protocol frame |
+
+**The envelope rule.** The payload of `0xA8`/`0xA9` is a whole frame exactly as this document's Frame
+section defines it, `proto_ver` through `payload`, and the gateway parses none of it in either
+direction. That has a budget consequence, and this is the document where `payload_len ≤ 200` is
+pinned: the outer payload has to hold the worst-case inner frame. `apps/gateway/main.c` pins that with
+a `_Static_assert` against `STATION_READS_MAX_PAYLOAD_BYTES` rather than trusting prose here, which is
+the right way round.
+
+**0xA0–0xA5 and 0xA6–0xA9 share one ESP-NOW channel and one `msg_type` value space**, and the split
+into four distinct values — rather than reusing `PING` and `RELEASE_STATE` for the gateway handshake —
+is deliberate. A broadcast on this channel reaches a release too, and a trap that thinks the gateway
+will fire its net is the worst confusion this system can have. Do not reuse a value in 0xA0–0xA9.
 
 ## Open questions
 
