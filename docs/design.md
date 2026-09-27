@@ -99,6 +99,15 @@ panels are planned for a later iteration.
 R8 is not a client request. It is inherited: the moment the Feather leaves the feeder, this firmware
 owns the data that years of study depend on.
 
+**R8 is not met today, and four places downstream of it read as though it were.** The node writes one
+file, `/sdcard/tag_reads_v2.csv`, header `tag,timestamp_utc,clock_trusted`, timestamps in ISO-8601
+with a trailing `Z`. The analysis app's ingest spec pins `time` as `DD.MM.YYYY HH:MM:SS` ("MUST NOT
+be inferred") and takes unit, date and deployment from the path
+`rfid/<deployment>/<YYYYMMDD>_UnitNN.CSV`, calling any other root unparseable. Wrong root, no unit
+token, no date in the file name, different column names, different time format: the card this
+firmware writes is not partially ingestible, it is unparseable by the contract as written. §3.7
+contract 2 has the detail and open question 8 has the part nobody has decided.
+
 ### 2.1 What each requirement implies
 
 - **R1** rules out Wi-Fi as the only transport. Extending Wi-Fi by mesh hops costs roughly half the
@@ -117,8 +126,10 @@ owns the data that years of study depend on.
   and goes further: nodes stay awake permanently. Radio latency stops being a design problem in both
   directions.
 - **R8** means the CSV format is a contract, not an implementation detail: line shapes, file naming
-  and folder layout all come from `feeder-analysis`'s ingest spec, and the parity gate is the
-  acceptance test.
+  and folder layout all have to agree with `feeder-analysis`'s ingest spec, and the parity gate is
+  the acceptance test. **They do not agree today.** This bullet said they "all come from" that spec,
+  in the present tense, which was the most load-bearing of the false claims: it is the sentence
+  somebody would quote to sign P2 off. The divergence is itemised in §3.7 contract 2.
 
 ### 2.2 Power
 
@@ -208,6 +219,7 @@ channel, **raw readings never go over the radio**. Events do, and comfortably �
 | ~~5~~ | ~~Can a fired trap be re-armed remotely, or does it always need a person?~~ | **Answered 2026-09-26: remotely, in the single-board `[env:trap]` configuration.** The servo is on the reader board's GPIO26, so `ARM` from the station starts the sweep itself, through the UNGUARDED door (`trap_cycle_on_arm_press()` returns early only for ARMING and ARMED, so FIRED re-arms); it is refused only when `expires_epoch` says the order is stale, and obeyed-but-reported when the clock cannot judge it. The two-board build is unchanged and still answers `FAULT ARM_REQUIRES_PRESENCE`. What is **not** answered is the mechanism half: nothing proves the cord is on it — `wall_reached()` compares the *commanded* angle, so a remote arm can report a confident `armed` for a trap nobody prepared, which is what the limit switch would close. See [messages.md](protocol/messages.md) question 3 and open question 1 above. |
 | 6 | How fast must a capture alert reach a person, and on what device? | Sets how hard the retry path works and whether the station needs SMS or LTE. |
 | 7 | What does the RFID reader module draw, and what model is it? | Still unidentified. Now on the node's own cell, so it matters again for autonomy. |
+| 8 | Which side of the raw-file contract moves — the node's format, the ingest spec, or a converter between them? | R8 gates pulling a Feather out of a feeder, and the two ends disagree in every dimension (§3.7 contract 2). Until this is decided, P2 cannot honestly be signed off and §4.1's parity gate cannot be run at all. A careless answer is the expensive one: it reaches for the firmware and takes the honest empty timestamp with it. |
 
 ---
 
@@ -571,9 +583,31 @@ Four repositories, two contracts. Everything else is internal to one of them.
 1. **[The wire protocol](protocol/messages.md)** — between nodes and the station. The nodes are
    written in C and the station in Python, so the contract lives as a versioned document, not as a
    shared library.
-2. **The raw file format** — between the node and the analysis app. The node does not invent a
-   format: it writes the CSV layout the analysis app already ingests and validates against the legacy
-   pipeline. See `feeder-analysis/openspec/changes/rfid-pipeline-refactor/specs/raw-ingest/`.
+2. **The raw file format** — between the node and the analysis app. See
+   `feeder-analysis/openspec/changes/rfid-pipeline-refactor/specs/raw-ingest/`.
+
+   ~~The node does not invent a format: it writes the CSV layout the analysis app already ingests and
+   validates against the legacy pipeline.~~ **Corrected 2026-09-27: it does invent one, on purpose,
+   and the two ends do not meet.** The node writes a single `/sdcard/tag_reads_v2.csv`, header
+   `tag,timestamp_utc,clock_trusted`, ISO-8601 timestamps with an explicit `Z`
+   (`components/sd_record/sd_record.h`, `apps/reader/main.c`). The spec pins `DD.MM.YYYY HH:MM:SS`,
+   derives unit, date and deployment from the path `rfid/<deployment>/<YYYYMMDD>_UnitNN.CSV`, and
+   treats any other root as unparseable. There is no dimension in which the node's card satisfies it.
+
+   **The node's side is argued, not careless, and closing this gap by flattening it would destroy
+   real work.** `sd_record.h` spends sixty lines on why: an untrusted read gets an **empty**
+   `timestamp_utc` rather than a rendered 1970 date, because a plausible-looking default standing in
+   for a fact the system does not have is this project's named defect; `clock_trusted` is a separate
+   column so "no clock yet" cannot be read as "the clock said 1970"; and the column was *renamed*
+   from `epoch_utc` so that an old numeric parser fails loudly instead of silently reading an ISO
+   string as a number. Anyone who "fixes" the divergence by emitting `DD.MM.YYYY` from the node loses
+   all three.
+
+   **Which side moves is not decided, and this document should stop implying that it has.** Three
+   options: the node adopts the legacy layout and gives up the argument above; the ingest spec grows
+   a second raw convention, which it is already shaped for (it carries two roots, `rfid/` and
+   `backup/`); or a converter sits between them — the obvious candidate, because the station already
+   exports CSV and it is the only option that changes neither honest record. Open question 8.
 
 The second contract used to be the Feather's problem. It is ours now, which is what R8 says.
 
@@ -596,7 +630,7 @@ flowchart LR
 |-------|------|-----------|--------|
 | P0 | Read tags | Device 1 parses the reader's frames, checks the CRC and prints tags | — |
 | P1 | Trigger link | A tag in device 1's NVS target list makes device 2 fire its servo over a paired, acknowledged ESP-NOW link, with no station involved | R2 |
-| P2 | Logging | Readings land on the SD card in the ingest format, with RTC time, and survive power cuts | R8 |
+| P2 | Logging | Readings land on the SD card with RTC time and survive power cuts — **and land in a file an analysis run can read**. The first two are built. The third is not: the node's format and the ingest spec diverge in every dimension (§3.7 contract 2), and "in the ingest format" sat in this cell as though it were already true, which is the cell somebody reads before signing P2 off and pulling a Feather | R8 |
 | P3 | Talking to the station | Capture alert, heartbeat and release health, acknowledged and retried, cursor-based catch-up | R4, R5 |
 | P4 | Field station | A Raspberry Pi station with a local UI — arm and disarm, edit targets, see alerts and armed state, poll for backlog — reached by the traps through a USB-attached gateway ESP32 (`[env:gateway]`), flashed on the same `TRIGGER_LINK_CHANNEL` as every other board. The Pi is not the gateway: it cannot speak ESP-NOW | R3, R4, R5 |
 | P5 | Range and scale | The site is surveyed, the transport is chosen on that evidence, ten feeders in the field | R1, R6 |
@@ -627,6 +661,13 @@ The Feather is not thrown away: it becomes the reference. Run both on the same r
 days, then diff the two SD cards. The format is documented and `feeder-analysis` already has a
 parity gate, so "our logger agrees with the proven one" is a test that can actually be run, not a
 hope.
+
+**Amended 2026-09-27 — it cannot be run yet, and that is the gate rather than a detail of it.** The
+parity gate compares what the ingest can read, and the ingest cannot read the node's card at all
+(§3.7 contract 2). Diffing the two cards today means spending the few days, collecting both, and
+discovering there is nothing to compare: one file the pipeline parses by path and one it refuses at
+the first segment. The validation stays cheap, but it starts after one side of contract 2 moves, not
+before.
 
 ### 4.2 Worth doing early even though it looks premature
 
