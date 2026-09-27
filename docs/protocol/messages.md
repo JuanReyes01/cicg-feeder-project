@@ -82,7 +82,7 @@ four values the gateway role added to that same channel and that same `msg_type`
 | 0 | 1 | `proto_ver` | 1 for this document. A node rejects frames it does not understand and says so. |
 | 1 | 1 | `msg_type` | See the catalogue below. |
 | 2 | 2 | `node_id` | Sender for uplink, target for downlink. `0xFFFF` broadcasts. |
-| 4 | 2 | `msg_id` | Increments per sender, never reused. The pair (`node_id`, `msg_id`) identifies a message, and doubles as the backlog cursor. |
+| 4 | 2 | `msg_id` | Increments per sender, starting at 1 on every boot and wrapping at `0xFFFF` — so it is **not** unique for the life of a node. The pair (`node_id`, `msg_id`) identifies a message, and doubles as the backlog cursor, but only within one boot and within the receiver's dedup window; `HELLO.boot_count` below is what separates a restart from a replay. This cell said "never reused" until 2026-09-27, and that premise cost a day — see Deduplication. |
 | 6 | 1 | `flags` | bit0 `ack_required`, bit1 `retransmission`. |
 | 7 | 1 | `hops` | **Reserved.** High nibble: hop limit. Low nibble: hops taken. Both 0 in v1, where every link is direct. |
 | 8 | 1 | `payload_len` | ≤ 200. |
@@ -231,7 +231,22 @@ A `CAPTURED` message never waits for a turn.
   because an animal is waiting. It is also repeated in every `HEARTBEAT` through `state = fired`, so
   a lost alert still surfaces at the next beat.
 - **Deduplication.** Receivers keep the last N `(node_id, msg_id)` pairs and ignore repeats. Every
-  message must be safe to apply twice.
+  message must be safe to apply twice. That pair alone is not sufficient, and this bullet said it was
+  until 2026-09-27: `msg_id` restarts at 1 on every boot, so a restarted node's 1, 2, 3… collide with
+  ids the receiver already holds and every frame it sends is discarded as a replay — while the link
+  still reports healthy, which is why it took a day and roughly eight database wipes to find. Four
+  more rules, the first three measured end to end on 2026-09-27 (`docs/pending.md`: `last_msg_id`
+  fell from 286 to 1 across a reboot, against a database that was never wiped, and every frame after
+  it was stored):
+  - A `HELLO` reporting a **newer** `boot_count` retires that node's whole dedup window, and its
+    backlog cursor with it. "Newer" is a modular comparison, not `>`: `boot_count` is two bytes and
+    wraps like everything else here (`adapters/store.py::_boot_count_is_newer`).
+  - An equal or lower `boot_count` resets nothing. A replayed old `HELLO` must not reopen a window a
+    later boot has already closed.
+  - A `HELLO` is never itself deduplicated. A retried `HELLO` would otherwise be discarded as a replay
+    of itself, killing the reset it exists to trigger.
+  - A `READS` batch counts as **one** message in the window, not one per read. The window is counted in
+    messages (`DEDUP_WINDOW`), and a batch draws one sequence number for the whole frame.
 - **`targets_version` is the configuration contract.** The station resends `SET_TARGETS` until the
   node's `HEARTBEAT` reports the version it expects. An edit that has not been delivered is visible
   in the UI as a pending change, never silently assumed.
