@@ -280,6 +280,34 @@ Events are **not** batched by default. A visit event is ~50 bytes on the wire, 0
 Long Fast; ten nodes at a couple of hundred events a day keep the channel under 1% occupied. With a
 channel that idle, pushing immediately is cheaper than scheduling, and it gives real time for free.
 
+**Correction, 2026-09-27: that 1% is the node *uplink* allocation, not the channel total.** The
+arithmetic behind it is ten nodes × 200 events/day × 0.37 s ÷ 86400 s = 0.857%, which is uplink events
+and nothing else. This document's own "every message is acknowledged" adds an `ACK` per ack-required
+uplink, and station downlink — the `GET_BACKLOG` rotation, `ARM`/`DISARM`, `SET_TARGETS`, `TIME_SYNC`
+— sits on top of both. At design load the channel total is nearer 2% than "under 1%". Partly offset
+in practice, because 0.37 s models a ~50-byte frame while most downlinks are 12–16 bytes — except
+`SET_TARGETS`, at ~200. `src/feeder_station/config.py` carries the same arithmetic and is the one
+place it is derived; it also says plainly that a *correct* number needs a field measurement of this
+deployment's own channel, which nobody has taken. The push-first argument above still holds on the
+numbers it was derived from. It is the word "channel" that was wrong.
+
+**The station enforces a budget this document never mentioned.** A shared frames-per-second token
+bucket (`domain/pacing.py`, sized from `config.channel_budget_frames_per_s`) is drawn by `poll_node`
+for `GET_BACKLOG`, by `send_due_commands` for `ARM`/`DISARM`/`SET_TARGETS` — charged per chunk — and
+by `attempt_time_sync`. A refused frame is deferred to a later tick, never dropped and never silently
+lost. Note the scope: **scheduled** downlinks only. `ACK`s are not paced, they go straight to the port
+on receipt, so an `ACK` storm is not bounded by this budget. And the enforced default is sized to the
+link actually in use, the USB serial cable (~4 ms per frame, a ~230 frames/s ceiling), not to LoRa
+Long Fast, where 1% ÷ 0.37 s is ~0.027 frames/s. The LoRa value is opt-in, via
+`--channel-budget-frames-per-s`.
+
+The pacer exists because the station twice transmitted far over this budget before anyone measured it:
+13.3–40 `GET_BACKLOG` frames/s at ten known traps, 400–1500× over and continuous, and separately a
+command sweep driving 11.68% real occupancy. Both were bugs, both are fixed — the rotation now
+persists across ticks and polls one node per `heartbeat_interval` (~0.12%), and the sweep checks the
+budget per trap. They are recorded here as the regressions that produced the pacer, not as current
+behaviour.
+
 The scheduled turn exists as the **recovery** path:
 
 **Steps 1–4 are the intended recovery path. As of 2026-09-27 the node implements none of it.**
@@ -437,5 +465,5 @@ will fire its net is the worst confusion this system can have. Do not reuse a va
 | ~~1~~ | ~~Do frames need encryption and authentication?~~ **Answered 2026-09-26: no, and deliberately.** The client's judgement, asked directly: the payload is public hummingbird observation data, and the site's network is a private Starlink link carrying about four of the study team's computers and their phones. Spending weeks on cryptography against an adversary who does not exist would be effort taken from the servo that still stalls on a weak cell. Three things this decision does **not** cover, recorded so nobody has to rediscover them: the trigger link is unauthenticated, so anything within ESP-NOW range (metres, at the site, with an ESP32 in hand) could forge a `FIRE` and spring a trap — the payload is public but the command is an actuator; the station link is unauthenticated too, so anything on the Wi-Fi can claim a `node_id` and displace the real trap holding it (`docs/pending.md`); and neither link is encrypted, so the traffic is readable. **What would reverse this**: the network stops being small and known, or a trap guards something worth springing. |
 | ~~2~~ | ~~Are target lists per trap or shared by the whole network?~~ **Answered 2026-09-26: shared by the whole network.** The study decides which animals are of interest, not the feeder — an animal worth catching is worth catching wherever it lands. `SET_TARGETS` may therefore be broadcast. Note this does not change R3's per-trap versioning: the list is one, the *confirmation* stays per trap, so the existing version reconciliation works untouched. |
 | ~~3~~ | ~~Can a fired trap be re-armed remotely, or does the mechanism always need a person?~~ **Answered 2026-09-26: remotely, on the client's decision — and the answer moved twice that day, which is worth recording.** It was first closed as "a person always", because the release board's servo only winds a cord a human has already placed, and the node therefore refused `ARM` with `FAULT` (`ARM_REQUIRES_PRESENCE`). Then the bench was rewired: the servo moved to the reader board's GPIO26, one ESP32 became the whole trap, and the client chose to arm from the station — *"ahora todo se maneja desde la esp"*. **No message changes:** `ARM` (0x81) was always a defined downlink; the node stops refusing it and acts. What has **not** changed is that nothing proves the cord is on the mechanism: `wall_reached()` still returns true when the *commanded* sweep finishes, not when the arm meets the stop (`docs/pending.md`). So a remote arm can produce a confident `armed` for a trap nobody prepared, and the station therefore renders, beside any remotely-armed trap, that nothing verified the mechanism. The honest close for this question is not "remote arming works" but "remote arming works and says what it does not know" — the limit switch is what would let that caveat go away. |
-| 4 | What is the heartbeat interval? It sets how fast the UI notices a dead node, and it costs airtime on a shared channel. |
+| 4 | What is the heartbeat interval? It sets how fast the UI notices a dead node, and it costs airtime on a shared channel. **Still open — and already answered twice, differently, which is the reason to close it.** As of 2026-09-27 the node beats every 5 **seconds** (`STATION_HEARTBEAT_PERIOD_MS`, `apps/reader/main.c`, live in `[env:trap]`, which does not override it); that file's own comment calls it a bench choice, picked so "arm, then watch the page confirm on the next beat" reads as immediate, to be revisited with the radio-gateway piece. The station assumes 5 **minutes**, unreachable at 15 (`DEFAULT_HEARTBEAT_INTERVAL` / `DEFAULT_SILENCE_AFTER`, `src/feeder_station/config.py`, reaching the `Registry` through `app.py`), and paces `GET_BACKLOG` on that same interval (`adapters/workers.py`). Sixty times apart, and the station's silence threshold is *derived* from its own assumption — `tests/test_config.py` asserts `silence_after == heartbeat_interval * 3` — so against the real node "three missed beats" is 180, and a trap that dies is shown healthy for fifteen minutes. The same shape as the 5555/8765 split above: an unpinned shared value read by each half as licence to pick. **Whichever way this closes, the station's threshold has to be *derived* from the node's period, not from a second independent guess at it**, and the two code comments need reconciling too — one calls 5 minutes a user decision, the other calls the interval unpinned. Deliberately not closed here: the trade is UI latency against airtime on a link that is itself an open decision, and a 5 s beat is a bench cadence the LoRa budget in the Delivery section would not tolerate (0.37 s per frame, one frame per 5 s, ~7% per node). The number is the operator's to choose. |
 | 5 | Does the station need to reach nodes through another node (relaying), and if so, does the frame need a hop count and a route field in v1? |
