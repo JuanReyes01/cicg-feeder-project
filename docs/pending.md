@@ -392,11 +392,21 @@ marks a reading whose freshness is in doubt.
 ### The station discards the reason for a fault
 
 The node sends `FAULT` (0x05) with a `code` and a `detail` string — "servo stalled", "pack too low".
-`adapters/ingest.py` decodes both and passes neither: `Registry.fault(node_id, at)` takes no reason,
-stores none, and the page renders `Trampa 1 · FAULT` with nothing else.
+`adapters/ingest.py` decodes both and passes only `code`: `Registry.fault(node_id, at, code)` uses it
+for exactly one thing — cancelling a command the node named as refused
+(`domain/commands.py::FAULT_CODE_REFUSES`, from the 2026-09-25 fix above) — and stores neither value on
+the `Trap`. `detail` never leaves `ingest.py`: it survives inside the raw `event` row's `fields` JSON
+and nowhere a person reads. The page renders `Trampa 1 · FAULT` with nothing else.
 
-So the one message whose entire purpose is explaining what went wrong arrives complete and is thrown
-away one function short of the screen. Someone drives out to find out what a byte already said.
+Note for whoever takes this: **the `code` parameter and its pass-through already exist.** Do not re-add
+them. This entry used to describe the pre-fix signature, `Registry.fault(node_id, at)`, "takes no
+reason" — and the named-refusal cancellation hangs off the very argument a reader would set about
+adding, guarded by `tests/domain/test_traps.py`, `tests/test_app.py` and
+`tests/adapters/test_command_sender.py`. The remaining work is narrower than the old wording: carry
+both values somewhere a person can read them.
+
+So the one message whose entire purpose is explaining what went wrong reaches the store complete and
+stops one function short of the screen. Someone drives out to find out what a byte already said.
 
 **Fix**: carry `code` and `detail` onto the `Trap` and render them beside the state.
 
