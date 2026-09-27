@@ -160,23 +160,54 @@ firmware stays small enough to be obviously correct.
 
 ### Power
 
+**The 4×AA pack was retired 2026-09-27.** The node now runs from the single 1S LiPo cell
+[design.md](../design.md#power) already specified, and the servo moved onto the same cell — which is
+the part the design never covered, and it changes what a servo current spike can damage. What is
+below is the topology as measured, not as planned.
+
 ```mermaid
 flowchart LR
-    AA["4×AA in series<br/>6.0-6.4 V"]
-    BUCK["buck → 3.3 V<br/>LM2596 on hand"]
+    CELL["1S LiPo<br/>3.0-4.2 V"]
+    BB["buck-boost → 3.3 V"]
+    BST["boost → 5 V"]
     ESP["ESP32<br/>via the 3V3 pin"]
+    RDR["RFID reader"]
     SRV["servo"]
 
-    AA --> SRV
-    AA --> BUCK --> ESP
+    CELL --> BB --> ESP
+    CELL --> BST
+    BST --> RDR
+    BST -. "measured ~4.9-5.0 V at the servo's own cable" .-> SRV
     ESP -. "PWM, shared ground" .-> SRV
 ```
 
-- **The servo runs off the pack directly.** Four fresh alkaline cells are 6.0-6.4 V, slightly above
-  the usual 4.8-6.0 V servo rating. Four NiMH give 4.8 V, sit inside the rating and are rechargeable.
-- **The ESP32 runs off a buck from the same pack.** The **LM2596 already on hand** fits here at last:
-  it needs at least 4.5 V in, which the pack provides over most of its life. Its 5 mA quiescent draw
-  matters when autonomy becomes a goal; today it does not.
+- **The servo is on a 5 V rail, not on the bare cell.** Measured 2026-09-27 at the servo's own supply
+  cable: 4.9-5.0 V, firm. A 1S cell is 3.0-4.2 V, so there is a boost in that path. **Whether that
+  boost is shared with the reader or is a second one of its own is not yet established** — the dashed
+  edge above is the inference, and the rest of this section is what follows if it is shared.
+- **The servo sits below its own rating either way.** The usual hobby-servo range is 4.8-6.0 V, and a
+  1S cell never reaches it. Torque scales roughly with voltage, so at 3.7 V nominal this mechanism —
+  already stiff enough to need its travel measured by hand rather than guessed — gets about 77% of
+  the rated torque. That is the direction that causes a stall, not the one that avoids it.
+- **A boost draws more from the cell than the load takes.** A servo pulling 1 A at 5 V, from a 3.7 V
+  cell at ~90%, is ~1.5 A out of the cell. Stall current for a servo of this class is 1-2.5 A
+  depending on the model, so the transient asked of a single 1S cell is 2-4 A.
+- **The 4×AA measurement is not void, it changed target.** The mechanism was never "alkaline cells
+  are weak" — it was *servo spike → shared rail sags → something resets*. The AA pack was 6.0-6.4 V,
+  **above** the servo's rating; a 1S cell is **below** it, so the headroom shrank. What changed is
+  which victim: with AA, the ESP32 browned out, which is loud (a reset, a log, a `boot_count`
+  increment). If the 5 V boost is shared, the victim is the **reader**, and that is silent — no
+  reset, no brownout message, just a read that never happened. An animal visiting during the arming
+  sweep goes unrecorded while `/health` stays green.
+- **The test that settles it needs no hardware change**: pass a tag repeatedly across the antenna
+  while the trap runs its arming sweep. Reads that vanish inside the sweep window and return after it
+  confirm the shared rail. A multimeter will not show this — a DMM averages and the sag is
+  milliseconds.
+- **Fix, in order, if it is shared**: (1) give the servo its own rail, so its sag cannot reach the
+  reader; (2) a 470-1000 µF electrolytic across the servo's own V+/GND, which supplies the inrush
+  locally instead of pulling it through a converter; (3) the mechanical latch — see "Open issue: what
+  holds the trap armed" below — which is the only one that removes the sustained hold rather than
+  budgeting for it.
 - **Inside this device, everything shares a ground.** The PWM line is a signal and a signal needs a
   reference. A servo on this project once buzzed without moving for exactly this reason.
 
