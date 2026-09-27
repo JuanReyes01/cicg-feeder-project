@@ -1,7 +1,28 @@
-# Node ↔ station protocol, v1 (draft)
+# Node ↔ station protocol, v1
 
-Status: draft, 2026-09-22. Not implemented yet. This document is the contract: the firmware (C) and
-the station (Python) each implement it, and neither owns it.
+Status: v1, implemented on both sides as of 2026-09-27. This document is the contract: the firmware
+(C) and the station (Python) each implement it, and neither owns it. Changing a row below changes
+running code on both halves.
+
+This line read "draft, 2026-09-22. Not implemented yet." until 2026-09-27, days after both halves had
+shipped and run on hardware. That is worse than untidy. A reader told at the top of the file that
+nothing implements the contract reads every row below as a proposal still open to change, and so never
+goes looking for the C encoder and the Python decoder that will silently misread the change.
+
+Implemented on both sides: `HELLO`, `HEARTBEAT`, `CAPTURED`, `FAULT` and `READS` uplink
+(`components/station_proto` encodes, `feeder_station.domain.payloads` decodes) and `ARM`, `DISARM`,
+`SET_TARGETS`, `TIME_SYNC` downlink (the station encodes, the node decodes and dispatches in
+`apps/reader/main.c`).
+
+`ACK` (0x7F) is asymmetric. The station acknowledges uplink frames that ask for one, and the node
+decodes an `ACK` to resolve `HELLO`'s own retry (`components/hello_announce`). The node does **not**
+yet send an `ACK` for a downlink command it obeys — there is no `station_encode_ack()` — so the
+station's command resends run on backoff plus `HEARTBEAT` reconciliation, not on a node
+acknowledgement.
+
+Station-only, no node implementation: `VISIT` (0x03), `GET_STATE` (0x84) and `GET_BACKLOG` (0x86). The
+station already decodes `VISIT` and sends `GET_BACKLOG` on its rotation (`adapters/scheduler.py`); a
+node receiving either `GET_` today ignores it without a word.
 
 ## Two links, one frame format
 
@@ -98,11 +119,24 @@ half-full batch costs the transmission, never the record.
 **Where these widths came from, and what it means for the firmware.** The station implemented these
 decoders first (`feeder-field-station`, `domain/payloads.py`), and the widths above were chosen
 there and then pinned here: one byte for small enums, two for counters that can exceed 255, four for
-every epoch. **The firmware has not implemented payloads yet**, so unlike the frame header — whose
-C and Python suites share byte vectors — there is no cross-language vector for payload contents.
-Until there is, these widths are the only thing keeping the two halves in agreement. When the
-firmware implements them, it should adopt the station's vectors as its own test data, which restores
-the shared-vector guarantee.
+every epoch.
+
+**Both sides implement these payloads as of 2026-09-27, and the shared-vector guarantee now covers
+payload contents and not only the frame header.** This paragraph used to say the firmware had not
+implemented payloads yet, and instructed it, when it got there, to adopt the station's vectors as its
+own test data. It did exactly that: `components/station_proto`'s host suite
+(`test/test_station_proto/test_station_proto.c`) takes its `HELLO`, `HEARTBEAT`, `CAPTURED` and `ACK`
+vectors from the station's own decoders, and its `ARM`/`DISARM` vectors from `domain/payloads.py`'s
+encoders. `READS` (0x06) ran the other way: `station_encode_reads()` shipped and ran on hardware
+before a station decoder existed, so `tests/domain/test_payloads.py` ports the firmware's own
+`READS_SINGLE`/`READS_MULTI`/`READS_UNTRUSTED` byte arrays rather than deriving those bytes from this
+file a second time — two independent readings of the same prose is exactly how the halves drift while
+both look right.
+
+Two exceptions, on purpose. `FAULT` has no shared vector because the station stores `code` as an
+opaque byte it never interprets, so there is no station-side output to pin against. `VISIT` has none
+because the firmware does not encode it. The widths above remain the source for all of it: a change
+here has to be regenerated into both suites' vectors, never typed into them.
 
 `HEARTBEAT` answers requirement R5: the station knows which traps are armed because every node keeps
 saying so, not because the station remembers what it once commanded.
