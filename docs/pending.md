@@ -273,14 +273,39 @@ The second gap — **no way to cancel a pending command from the interface at al
 confirmed, not refused). Survives a restart too: an operator's cancel now has its own place in the
 rehydration race, so a restart cannot silently reinstate a command the operator already cancelled.
 
-The remote `Armar` affordance is gone with it, not patched: arming a trap means a person placing the
-cord over the mechanism, and no downlink can do that — settled by the hardware, and this project's
-answer to `docs/protocol/messages.md`'s open question 3 ("can a fired trap be re-armed remotely, or does
-the mechanism always need a person") — no. That document is out of this fix's reach to edit directly;
-whoever next touches it should mark question 3 answered, the same way question 2 already reads.
-`POST /api/traps/{node_id}/arm` is gone; `Registry.command_arm`/`OPERATOR_ARM` are kept, deliberately,
-only so a station booting against a database from before this change still makes sense of a
-pre-existing row instead of crashing or losing it.
+The remote `Armar` affordance went with it, not patched: on the two-board bench, arming a trap meant a
+person placing the cord over the mechanism, and no downlink could stand in for that — settled by the
+hardware of the day. `POST /api/traps/{node_id}/arm` was removed in `029b80c`.
+
+**Superseded 2026-09-26 — the affordance is back.** What changed is the premise, not the reasoning: the
+bench became one ESP32 with the servo on GPIO26 (`[env:trap]`, `-DREADER_LOCAL_SERVO`), so the firmware
+runs the arming sweep itself on an `ARM` downlink (`apps/reader/main.c`, `apply_local_trap_arm()` — the
+`ARM_REQUIRES_PRESENCE` fault now lives in the `#else`, two-board branch only), and the route and the
+button were restored (`2553d8e`, `941c6a1`). The *other* half of `029b80c` is why restoring it is safe
+now and was not before: `034720b`, the fix this entry documents, makes a `FAULT` naming a refused
+command cancel it — so an older two-board node that still answers `ARM` with `ARM_REQUIRES_PRESENCE`
+has its pending command cancelled after one refusal instead of retried forever.
+
+`messages.md`'s open question 3 is **already answered there — "remotely, on the client's decision",
+2026-09-26** — and needs no further edit. This paragraph used to instruct the next reader to go write
+the opposite into it; that instruction is deleted, because following it would have overwritten a
+correct protocol answer with a false one. That is the `ARM.expires_epoch` shape exactly — a stale
+document an engineer then argues from — and it is why the removal above is marked superseded rather
+than simply rewritten: the two-board build still exists, still compiles, and still refuses `ARM` for
+the reason recorded here.
+
+`Registry.command_arm`/`OPERATOR_ARM` are therefore the live path, not the compatibility shim this
+entry called them. The restored route writes an `OPERATOR_ARM` row itself and then calls `command_arm`,
+which additionally records `Trap.armed_via_remote_command_at`. They still make sense of a pre-existing
+row from a database older than `029b80c` (`adapters/store.py`'s rehydration), but that is no longer
+their only reason to exist.
+
+What the restore does **not** claim: pressing `Armar` sets a *pending command*, and can only ever
+produce a *commanded* `armed`, never a verified one — the trap's own `HEARTBEAT` is what marks it armed,
+and `wall_reached()` still compares the firmware's own commanded angle against a constant. So a remote
+arm can report a confident `armed` for a trap nobody prepared. The page says so beside any remotely
+armed trap (*nadie verificó que el mecanismo llegara al tope*), and "Nothing knows whether the arm
+actually reached the wall", above, stays open exactly as written.
 
 One thing this fix does **not** touch: `Registry.fault()` still discards `detail`, and a `code` that
 does cancel a command is never stored anywhere a person can read — "The station discards the reason for
