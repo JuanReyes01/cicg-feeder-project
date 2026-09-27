@@ -106,14 +106,58 @@ implementation that picks its own width produces frames the other side silently 
 | Type | Name | Payload, in order, with widths |
 |------|------|--------------------------------|
 | `0x01` | `HELLO` | `fw_version[3]`, `app` (1, 0 reader / 1 trap), `targets_version` (2), `boot_count` (2) |
-| `0x02` | `HEARTBEAT` | `state` (1), `battery_mv` (2), `clock_epoch` (4), `clock_source` (1), `targets_version` (2), `reads_today` (2), `last_read_epoch` (4) |
+| `0x02` | `HEARTBEAT` | `state` (1), `battery_mv` (2, 0 = no reading), `clock_epoch` (4), `clock_source` (1), `targets_version` (2), `reads_today` (2), `last_read_epoch` (4) |
 | `0x03` | `VISIT` | `tag[7]`, `start_epoch` (4), `duration_s` (2), `read_count` (2) |
 | `0x04` | `CAPTURED` | `tag[7]`, `epoch` (4), `state_after` (1) |
-| `0x05` | `FAULT` | `code` (1), `detail` (the remainder of the payload) — reader silent, servo stalled, SD failure, clock unset |
+| `0x05` | `FAULT` | `code` (1), `detail` (the remainder of the payload) — `code` is a reserved registry, numbered below |
 | `0x06` | `READS` | `count` (1), `clock_trusted` (1), then `count` × [`tag[7]`, `epoch` (4)] — a batch of individual reads, each keeping its own tag and time |
 | `0x7F` | `ACK` | `acked_msg_id` (2), `status` (1) |
 
 `state`: 0 idle, 1 armed, 2 fired, 3 fault. `clock_source`: 0 unset, 1 RTC.
+
+`battery_mv`: 0 means **no reading**, never a measured 0 V. As of 2026-09-27 no firmware measures a
+pack — battery sensing is deliberately deferred, and `docs/pending.md`'s "There is no battery reading"
+records that along with the order the fix has to happen in. Like `clock_trusted` below, this is a
+value neither side may infer a measurement from: 0 is not a flat cell, and neither implementation may
+render or threshold it as a voltage until sensing exists. This field carried no note here at all while
+`pending.md` described it as "reserved in the protocol" — two documents disagreeing about a
+protocol-level fact, and the one that was wrong is the contract both implementations are written
+against.
+
+**`FAULT.code` is a reserved registry, pinned here 2026-09-27.** The numbers lived only in
+`components/station_proto/station_proto.h` until now, while the station already keys behaviour off one
+of them: `domain/commands.py`'s `FAULT_CODE_REFUSES` cancels a pending `ARM` on the literal 5. That is
+the 5555/8765 shape again — a number two implementations have to agree on, written down in only one of
+them. The firmware reasoned the ordering out twice on its own, appending 4 and then 6 rather than
+slotting either in beside the condition it resembles, so the rule below is that reasoning promoted to
+contract.
+
+**The rule: a number, once sent by a fielded node, is never reused and never renumbered.** A retired
+condition keeps its number and is marked retired. Without that sentence this table is only a snapshot,
+and the next reader tidies it.
+
+| Code | Name | Emitted by |
+|------|------|------------|
+| 0 | `READER_SILENT` | reserved — defined, no firmware path sends it |
+| 1 | `SERVO_STALLED` | live in `[env:trap]` |
+| 2 | `SD_FAILURE` | live in `[env:trap]` |
+| 3 | `CLOCK_UNSET` | reserved — defined, no firmware path sends it |
+| 4 | `RELEASE_UNREACHABLE` | the two-board alternative only; never reported under `READER_LOCAL_SERVO`, as a host-tested invariant |
+| 5 | `ARM_REQUIRES_PRESENCE` | the two-board alternative only. The live single-board trap **obeys** `ARM` — open question 3 |
+| 6 | `TARGET_LIST_TOO_LARGE` | live in `[env:trap]` |
+| 7 | `TRIGGER_LINK_CHANNEL_MISMATCH` | reserved — the number is held and not to be reused; not a live condition in `[env:trap]` |
+| 8 | `ARM_EXPIRED` | live in `[env:trap]` |
+| 9 | `ARM_EXPIRY_UNVERIFIABLE` | live in `[env:trap]` |
+
+Codes 0–3 are the four conditions the `FAULT` row listed in prose before anything was numbered —
+reader silent, servo stalled, SD failure, clock unset — in that order. That is the provenance, and it
+is why 4 and 6–9 were appended rather than inserted.
+
+Some codes name a **command the node refused** rather than a hardware condition, and the station acts
+on the difference: `FAULT_CODE_REFUSES` cancels the pending command a code names, which today means
+5 → `ARM`. Note what is deliberately *not* in that map — 9, `ARM_EXPIRY_UNVERIFIABLE`, which reports
+that the node could not judge the deadline and **obeyed anyway**. The command was applied, so
+cancelling it would be a second lie stacked on the first.
 
 **`READS` (0x06), added 2026-09-26.** The node reports every tag it reads, not only the ones on the
 target list, and it does **not** aggregate them into visits — see `design.md` 3.2's amendment for why
@@ -211,6 +255,18 @@ The limit on how long an animal waits is a person, on purpose. Do not reimplemen
 
 A 200-byte payload carries 27 tags, so a longer list is split with `seq`/`seq_total` and applied only
 once every part has arrived. Until then the node keeps running its previous list.
+
+**A node's reassembly buffer is finite, and a list past it is refused whole.** This firmware holds
+five parts, 135 tags (`TARGET_LIST_MAX_PARTS` × `TARGET_LIST_FRAME_MAX_TAGS`,
+`components/target_list`). A generation whose own `seq_total` declares more than that is refused
+before a single tag of it is staged: the committed list is left untouched and the node answers `FAULT`
+`TARGET_LIST_TOO_LARGE`, rather than accepting the first 135 tags and silently dropping the rest. So a
+roster past 135 produces a fault and a trap still hunting its previous list — the sentence above
+working exactly as written, and reading to an operator like a failure.
+
+The ceiling is a node-side refusal, not a jointly enforced limit. The station applies no such bound:
+`domain/payloads.py`'s chunker splits a list of any length and will emit `seq_total = 6` without
+complaint. An operator can still walk into this.
 
 **That 27 is a consequence, not a constant.** With the widths above, `SET_TARGETS`'s own header is
 2 + 2 + 2 + 1 = 7 bytes, leaving 193 for tags, and `193 ÷ 7 = 27`. The number written here before the
