@@ -199,7 +199,17 @@ The line measured **0.87 V at rest**. A serial line idles *high*; a line sitting
 makes the UART see a permanent start bit, which is exactly the byte pattern observed. The cause
 was a **loose connection**, fixed by reseating the jumpers — nothing was on the wrong pin.
 
-Two things worth keeping:
+**The jumpers themselves are a chosen stage, not an oversight.** Recorded 2026-09-27, because three
+documents describe this wiring as a deficiency and none says it is deliberate: the prototype stays on
+jumpers **until it becomes a PCB**. A rig still being rewired weekly is the wrong thing to solder —
+the reader's RX pin has already moved (GPIO27 → GPIO14), and the servo has already landed on GPIO26
+on a board that did not previously have one; both would have been desoldering jobs. So this entry is
+not a standing complaint to act on at the bench. It is the price of that stage, stated once, with the
+exit named: **a board**. What blocks a field deployment is that board-and-enclosure step, and the
+roadmap (`design.md` §4, P0–P6) has no phase for it — which is its own gap, and the reason "solder
+it" keeps looking like work somebody could start today.
+
+Three things worth keeping:
 
 - **Continuity is not contact quality.** A multimeter's continuity test passes through a
   marginal joint: it answers "is there a path", not "is there a good path". The idle-level
@@ -207,10 +217,16 @@ Two things worth keeping:
 - **The failure is invisible from every indicator.** The module looked alive because its LED is
   driven independently of its serial output, so the one thing an operator can see kept saying
   "working". Nothing upstream reported a fault — the station showed a quiet, healthy trap.
+- **A loose jumper disguises itself as a software bug.** This is the durable half, and it is
+  diagnostic rather than mechanical: that one day cost **three false diagnoses**, each a plausible
+  firmware theory, each wrong. It reads as software because the bytes arriving *are* real bytes and
+  the code reading them *is* correct. On a jumpered rig, measure the idle level of the line before
+  suspecting the parser that reads it.
 
-**Fix**: soldered or crimped connections with strain relief before a box goes outside. On the
-bench this costs a morning; in Fusagasugá it costs a season of reads that were never recorded,
-with a node that looks fine the whole time.
+**Fix**: the board. Soldered or crimped connections with strain relief are a property of that step
+rather than a bench task to squeeze in ahead of it — on the bench a resolder costs a morning; in
+Fusagasugá a marginal joint costs a season of reads that were never recorded, with a node that looks
+fine the whole time.
 
 ### There is no battery reading
 
