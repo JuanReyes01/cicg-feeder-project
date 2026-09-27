@@ -20,9 +20,11 @@ yet send an `ACK` for a downlink command it obeys — there is no `station_encod
 station's command resends run on backoff plus `HEARTBEAT` reconciliation, not on a node
 acknowledgement.
 
-Station-only, no node implementation: `VISIT` (0x03), `GET_STATE` (0x84) and `GET_BACKLOG` (0x86). The
-station already decodes `VISIT` and sends `GET_BACKLOG` on its rotation (`adapters/scheduler.py`); a
-node receiving either `GET_` today ignores it without a word.
+Station-only, no node implementation: `VISIT` (0x03), `GET_STATE` (0x84), `GET_BACKLOG` (0x86) and, as
+of this revision, `GET_TARGETS` (0x87) with its answer `TARGETS` (0x07). The station already decodes
+`VISIT` and sends `GET_BACKLOG` on its rotation (`adapters/scheduler.py`), and now sends `GET_TARGETS`
+the same way and decodes `TARGETS` when it arrives; a node receiving any `GET_` today ignores it without
+a word, and no node has ever sent a `TARGETS` frame for the new decoder to receive.
 
 ## Two links, one frame format
 
@@ -111,6 +113,7 @@ implementation that picks its own width produces frames the other side silently 
 | `0x04` | `CAPTURED` | `tag[7]`, `epoch` (4), `state_after` (1) |
 | `0x05` | `FAULT` | `code` (1), `detail` (the remainder of the payload) — `code` is a reserved registry, numbered below |
 | `0x06` | `READS` | `count` (1), `clock_trusted` (1), then `count` × [`tag[7]`, `epoch` (4)] — a batch of individual reads, each keeping its own tag and time |
+| `0x07` | `TARGETS` | `targets_version` (2), `seq` (2), `seq_total` (2), `count` (1), `tag[7] × count` — answered to a `GET_TARGETS`; mirrors `SET_TARGETS`'s own payload exactly (see below) |
 | `0x7F` | `ACK` | `acked_msg_id` (2), `status` (1) |
 
 `state`: 0 idle, 1 armed, 2 fired, 3 fault. `clock_source`: 0 unset, 1 RTC.
@@ -216,6 +219,7 @@ saying so, not because the station remembers what it once commanded.
 | `0x84` | `GET_STATE` | —, answered with `HEARTBEAT` |
 | `0x85` | `TIME_SYNC` | `epoch` (4) |
 | `0x86` | `GET_BACKLOG` | `after_msg_id` (2), `max_events` (2) — "send me what I have not acknowledged" |
+| `0x87` | `GET_TARGETS` | —, answered with `TARGETS` |
 | `0x7F` | `ACK` | `acked_msg_id` (2), `status` (1) |
 
 **`GET_STATE` (0x84) and `GET_BACKLOG` (0x86) have no node implementation, as of 2026-09-27.** Both
@@ -273,6 +277,51 @@ complaint. An operator can still walk into this.
 widths were pinned and the number the widths produce agree, which is what makes these widths the
 right reading of the original intent rather than a fresh invention. Change a width and 27 changes
 with it.
+
+**`0x87` `GET_TARGETS` and its answer `0x07` `TARGETS`, added 2026-09-27.** `SET_TARGETS` lets the
+station push a list to a node; nothing before this pair let the station read one back. A station that
+has just restarted, or one that has simply never sent this particular node a list of its own, had no
+way to tell "this trap has no targets" from "this trap has targets I don't know about" — `GET
+/api/traps` rendered the same empty array either way. That is the same "state that was true once,
+presented as true now" shape this document keeps finding elsewhere, just facing the other direction:
+here the missing fact is not a stale one, it is one the station never had.
+
+`GET_TARGETS`'s own payload is empty, the same shape `GET_STATE` already uses: ask, and read the
+answer's own message, rather than folding the answer into every `HEARTBEAT`. `TARGETS`'s payload
+mirrors `SET_TARGETS`'s own exactly — `targets_version` (2), `seq` (2), `seq_total` (2), `count` (1),
+`tag[7] × count` — deliberately, not by coincidence: the 27-tags-per-frame chunking above is already
+derived from `SET_TARGETS`'s header, the station already has the chunking half of that arithmetic
+(`adapters/command_sender.py`), and the firmware already has the reassembly half of it
+(`components/target_list`). Reusing the identical header means each side gains only the mirror of code
+it already has — the station gains a decoder and a reassembly rule for a header shape it already
+encodes; the firmware, whenever it implements this side, gains an encoder and a chunker for a shape it
+already decodes — and no new arithmetic is invented for the two to quietly disagree about.
+
+**Two lists, kept separate, on purpose.** `TARGETS` reports what a node actually holds. It is not a
+receipt for `SET_TARGETS`, and a station must not read it as one: the list a station last commanded and
+the list a node reports are two different facts, checked against each other, never merged into one. A
+node can be running an older list than the station believes it delivered, a list left over from before
+the station's own database was lost, or — once anything can reflash or reconfigure a node without going
+through the station at all — a list the station never sent in the first place. Every one of those is a
+real disagreement this message exists to surface, not a race to average away. A station that let a
+`TARGETS` reply overwrite the list it had asked for would erase the very evidence a mismatch is supposed
+to produce, and `GET /api/traps` would go back to reporting an agreement that does not exist. This is a
+protocol-level honesty property, not an implementation detail of one station: **any** implementation of
+this contract must keep "what was asked for" and "what was reported" as two facts, never one column.
+Applied only once every part of a generation has arrived, the same rule `SET_TARGETS` already follows
+in the other direction (above) — a partial `TARGETS` reply is not a smaller true answer, it is not an
+answer yet. A part that names a *different* `targets_version` than the reassembly already in progress
+discards that in-progress reassembly outright rather than merging two generations: a part of a new
+generation is proof the node has already moved past the old one, so the old, partial reassembly can
+never complete, and completing it anyway would risk splicing a stale generation's tags in beside a
+newer one's.
+
+**Station-only, as of 2026-09-27.** `apps/reader/main.c`'s `dispatch_station_frame()` still branches on
+0x81/0x82/0x83/0x85/0x7F alone (see the `GET_STATE`/`GET_BACKLOG` paragraph above) — a `GET_TARGETS`
+frame lands on that same unrecognised branch and is dropped exactly as `GET_STATE`/`GET_BACKLOG` already
+are, silently, with no `FAULT`. Until a node answers, every `GET_TARGETS` this station sends is
+unconfirmed by construction, the same honest distance `adapters/command_sender.py`'s own docstring
+already names for `SET_TARGETS`'s delivery.
 
 ## Delivery: push first, reconcile on a turn
 
