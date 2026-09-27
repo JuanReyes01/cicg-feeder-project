@@ -377,6 +377,21 @@ That is the difference this entry was asking for: the feeder is now a permanent 
 instrument, not only a trap that announces catches. `VISIT` (0x03) as a distinct per-read message
 stayed unimplemented and is not needed — `READS` carries the same information in fewer frames.
 
+**What this reversed, and why — because three documents currently tell three stories about it.**
+`messages.md` states as a principle that *"raw readings never cross this protocol. Visits and captures
+do."* `design.md` §2.3 says the same, and ruling 2's own amendment goes further: *"No new message is
+needed. A single read is a `VISIT` with `duration_s = 0`."* `READS` (0x06) is a new message, it
+carries raw readings, it is in the uplink catalogue, and it is what the study's analysis now rests on.
+The principle was not wrong — it was **conditional on the transport**, and never said so. It was
+argued from LoRa airtime: a 1 % occupancy budget, ≈0.027 frames per second, where per-read frames are
+unaffordable. The link is now a USB cable behind a gateway ESP32 at ≈230.4 frames per second, and the
+same arithmetic gives the opposite answer. What survives is the half that was about the record rather
+than the radio: **the card is the raw source of truth**, and the radio collapses reads into events
+whenever the radio is the scarce thing. Written down here because of what the unqualified version
+invites: an engineer reads the principle, sees the catalogue contradicting it, and proposes removing
+`READS` — argued from a sentence that stopped being true when the transport changed, which is the
+`ARM.expires_epoch` shape again.
+
 ### ~~Target lists are a `#define`~~ Node half built 2026-09-27
 
 **The node half landed 2026-09-27.** `SET_TARGETS` (0x83) is implemented in
@@ -386,11 +401,12 @@ re-pushed after every power cut, and that post-boot uplink is exactly what used 
 `msg_id` fault above. Proven on the bench the same day — the reader prints `targets: restored version
 3, 1 tags, from NVS` on a cold boot.
 
-What is still missing is the other direction: there is no `GET_TARGETS`. The station can *detect* a
-`targets_version` mismatch but cannot read back what a node actually holds, so a freshly-started
-station shows an empty `targets` array for a trap that is in fact hunting a tag. That is the remaining
-gap, it is smaller than this entry's original one, and it now has its own heading directly below so a
-reader scanning headings can see it.
+What is still missing is the other direction: nothing on the node answers a `GET_TARGETS` — the
+station half of it is being built 2026-09-27, the node half does not exist, and the entry below
+carries the detail. So the station can *detect* a `targets_version` mismatch but cannot read back what
+a node actually holds, and a freshly-started station shows an empty `targets` array for a trap that is
+in fact hunting a tag. That is the remaining gap, it is smaller than this entry's original one, and it
+now has its own heading directly below so a reader scanning headings can see it.
 
 What changed on the station side 2026-09-26 (previous section): the "operator side" this line used to
 describe was one hex textarea per trap. It is now a shared specimen roster — `messages.md`'s open
@@ -413,9 +429,19 @@ Given its own heading because the entry above is struck, and this file is triage
 The half that landed and the half that did not were sharing one title, so the landed half was being
 re-proposed and the missing half was invisible.
 
-There is no `GET_TARGETS` opcode on either side: zero occurrences in `feeder-node-firmware`, zero in
-`feeder-field-station/src`. `SET_TARGETS` (0x83), in the other direction, is implemented and
-NVS-persisted — see the struck entry above. So the station can only ever *detect* a disagreement: it
+**Being built as of 2026-09-27 — the station half, not the node half.** The opcodes are allocated and
+the protocol is written: `GET_TARGETS` (0x87) downlink with an empty payload, answered by `TARGETS`
+(0x07) whose payload mirrors `SET_TARGETS`'s exactly — `targets_version` (2), `seq` (2), `seq_total`
+(2), `count` (1), `tag[7] × count` — with catalogue rows for both now in `messages.md`. The station
+side is landing today. **The node side does not exist**: zero occurrences of `GET_TARGETS` anywhere in
+`feeder-node-firmware`. This entry therefore stays open with its scope halved, and the honest
+statement of what it is open on is that a request now exists which nothing answers. Until a node
+answers, every `GET_TARGETS` the station sends is ignored *silently* — an opcode a node does not know
+draws no `FAULT` — so a station that asks and hears nothing still cannot tell "this node holds no
+list" from "this node cannot be asked".
+
+`SET_TARGETS` (0x83), in the other direction, is implemented and NVS-persisted — see the struck entry
+above. Until the read-back closes on both sides the station can only ever *detect* a disagreement: it
 bumps a desired `targets_version`, sends it, and compares it against the node-reported
 `targets_version` that arrives in telemetry (`app.py`, `domain/traps.py`, rendered as *pendiente de
 confirmar* on the page). It never reads the list itself back.
