@@ -1,12 +1,12 @@
 # Device wiring
 
 Status: 2026-09-27. The reader path and the single-board trap have been brought up and measured on
-the bench: the reader's frame format (2026-09-23), the servo's real travel and its supply voltage
-(2026-09-27). Not everything here is verified — still open are whether the 5 V boost is shared
-between the reader and the servo, the limit switch, and battery sensing. The individual pin
-assignments below are the intended wiring, not a record of the bench board; where the two differ the
-code wins (see `[env:trap]` in `platformio.ini`, and `docs/pending.md`). Not yet validated in the
-field.
+the bench: the reader's frame format (2026-09-23), the servo's real travel and its supply voltage,
+and the over-centre latch that holds the arm with the servo de-energised (2026-09-27). Not everything
+here is verified — still open are whether the 5 V boost is shared between the reader and the servo,
+the limit switch, and battery sensing. The individual pin assignments below are the intended wiring,
+not a record of the bench board; where the two differ the code wins (see `[env:trap]` in
+`platformio.ini`, and `docs/pending.md`). Not yet validated in the field.
 
 The header this replaces read "draft, 2026-09-22. Proposed pinouts for the two devices at a feeder.
 Not yet built or verified on hardware." It was false from 2026-09-23 onward and stayed up anyway,
@@ -297,9 +297,12 @@ flowchart LR
   milliseconds.
 - **Fix, in order, if it is shared**: (1) give the servo its own rail, so its sag cannot reach the
   reader; (2) a 470-1000 µF electrolytic across the servo's own V+/GND, which supplies the inrush
-  locally instead of pulling it through a converter; (3) the mechanical latch — see "Open issue: what
-  holds the trap armed" below — which is the only one that removes the sustained hold rather than
-  budgeting for it.
+  locally instead of pulling it through a converter. The third fix this list used to carry — the
+  mechanical latch, "the only one that removes the sustained hold rather than budgeting for it" — is
+  **built and verified**, see "Open issue: what holds the trap armed" below. There is no sustained
+  hold left on this mechanism to budget for, and the firmware stops driving the PWM three seconds
+  after the arm settles, so what (1) and (2) are protecting the reader from is the sweep transient
+  alone.
 - **Inside this device, everything shares a ground.** The PWM line is a signal and a signal needs a
   reference. A servo on this project once buzzed without moving for exactly this reason.
 
@@ -360,12 +363,37 @@ trap  --ESP-NOW-->  gateway  --USB serial-->  the station
 
 ## Open issue: what holds the trap armed
 
-Today `TRAP_ARMED` means the servo is *holding against its mechanical end* (`src/main.c`), with the
-PWM signal driving continuously. On a bench that is fine. In the field it is not: a trap sits armed
-for hours or days, and a servo pushing against a stop draws a stall-level current the whole time and
-heats up. A 4×AA pack would not survive a day of it.
+**Answered on the bench, 2026-09-27: this mechanism latches over-centre.** With the trap armed, the
+servo's supply was disconnected — repeatedly, not once — and the cord stayed caught every time. What
+holds the trap armed is the linkage, not servo torque, and it holds with the servo completely
+de-energised.
 
-The armed position has to be held **mechanically** — a latch, a detent or an over-centre linkage —
-so the servo moves, the firmware stops driving the PWM, and the servo goes limp until it is asked to
-release. This is a mechanical change, not a firmware one, and it belongs in `hardware/` before a
-trap goes outside.
+That was the condition this section demanded, so what it demanded is kept below as history rather
+than as work still owed. It read: `TRAP_CYCLE_ARMED` means the servo is *holding against its
+mechanical end*, with the PWM signal driving continuously; on a bench that is fine, but in the field
+a trap sits armed for hours or days, and a servo pushing against a stop draws a stall-level current
+the whole time and heats up — measured 2026-09-26 on the 4×AA pack of the day (since retired, see the
+power section above), where the release board browned out and rebooted at the end of the arming
+sweep, the measurement `components/trap_cycle/trap_cycle.h` still cites. The remedy it asked for was a
+latch, a detent or an over-centre linkage, so that the servo moves, the firmware stops driving the
+PWM, and the arm goes limp until it is asked to release. That is what the mechanism turned out to do.
+
+**Both halves are live.** The firmware stops driving the PWM while ARMED once the arm has had three
+seconds without an angle change (`LOCAL_TRAP_SETTLE_MS`, `local_trap_servo_should_be_driven()`, commit
+6773e51), and it logs `servo: PWM released` when it does, because state is reported, never assumed.
+It is allowed to do that only because the latch holds. So "with the PWM signal driving continuously"
+is no longer true of `[env:trap]`, and it is not a harmless stale sentence: it sends the next person
+to size a cell, or a second rail, against hours of stall current that nothing draws, and it leaves
+"before a trap goes outside" standing over the most expensive gate on the board after that gate has
+been passed.
+
+**What the verification does not prove**, and none of it follows from the paragraphs above:
+
+- Nothing about a **different** mechanism. Over-centre is a property of this linkage, this horn
+  mounting and this geometry. Rebuild the arm, mirror it, or lay out a PCB that moves the servo and it
+  has to be re-verified the same way: arm it, pull the servo's supply, pull on the cord.
+- Nothing about **how long** it holds. What was tested is a de-energised servo on a bench, not a night
+  of wind and rain with an animal fighting the cord.
+- Nothing about the arm's **position being known**. The latch removes the sustained current; it gives
+  the firmware no way to see where the arm is — see "The servo cannot tell the firmware where the arm
+  is" above. A latched mechanism whose arming sweep silently fell short latches nothing.
