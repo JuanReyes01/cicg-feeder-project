@@ -15,8 +15,8 @@ date: it told every reader that the bench facts inside this file — the 12-byte
 retracted pull-up, the servo's real travel — were as provisional as everything else, and invited
 re-deriving what two dead servos and three false diagnoses had already paid for.
 
-Boards assumed: **ESP32 DevKit v1 (WROOM-32)** in both. On a WROVER module GPIO16 and GPIO17 are
-wired to PSRAM and cannot be used; pick other pins there.
+Boards assumed: **ESP32 DevKit v1 (WROOM-32)** on every board here. On a WROVER module GPIO16 and
+GPIO17 are wired to PSRAM and cannot be used; pick other pins there.
 
 **The live trap is ONE ESP32.** `[env:trap]` builds `apps/reader/main.c` with `-DAPP_READER
 -DREADER_LOCAL_SERVO`, and that single board carries the RFID module, the Adalogger (microSD + RTC)
@@ -302,6 +302,40 @@ flowchart LR
   budgeting for it.
 - **Inside this device, everything shares a ground.** The PWM line is a signal and a signal needs a
   reference. A servo on this project once buzzed without moving for exactly this reason.
+
+---
+
+## Device 3 — gateway
+
+Sits at the station, not at the feeder, and it is the **only uplink the trap has.** This document
+described two boards and never mentioned a third, which is how a field kit gets assembled with a
+working trap and no way to reach it: the station's `--transport serial` has nothing on the other end
+until this board exists. `apps/gateway/main.c` and `platformio.ini` have both called it "Device 3"
+since it was written; this file simply never said so, and neither does anything else in `hardware/`.
+
+```
+trap  --ESP-NOW-->  gateway  --USB serial-->  the station
+```
+
+- **What it is made of:** an ESP32 DevKit v1 and nothing else. No RFID module, no microSD, no RTC, no
+  servo, no LoRa. Its entire purpose is the one wire, which is why UART0 is free for it here and is
+  not free on the reader.
+- **Power:** the station's own USB port. It is permanently powered and carries no cell, no buck-boost
+  and no 5 V boost, so none of the power topology in this document applies to it.
+- **Radio side:** ESP-NOW only, on the same `TRIGGER_LINK_CHANNEL` every other board on the site
+  uses. The channel is a compile-time default and is not overridden per environment today, so
+  overriding it on one board only is the failure mode — a gateway on the wrong channel is alive,
+  boots, logs "gateway up" and silently hears nothing.
+- **Station side:** UART0 at **115200 8N1** (`STATION_UART` / `STATION_BAUD`, 8 data bits, parity
+  disabled, one stop bit), on the devkit's own onboard USB-serial bridge — GPIO1 TX / GPIO3 RX.
+  **There is nothing to wire here.** It is the same USB cable used to flash the board, so do not run
+  a jumper to GPIO1/3.
+- **The one rule: never put a console on that wire.** `[env:gateway]` silences `ESP_LOGx` for exactly
+  this reason. `[env:gateway_diag]` keeps the logs and belongs on the bench only, with the station
+  disconnected from that port. A log line landing mid-frame is an unrecoverable corrupt block, not a
+  cosmetic one.
+- **Flash it with `[env:gateway]`**, and pass the upload port explicitly: with two boards plugged in,
+  auto-detection will happily flash the wrong one.
 
 ---
 
