@@ -68,7 +68,7 @@ What leaves the node:
 | Part | Why it goes | What replaces it |
 |------|-------------|------------------|
 | Feather M0 | A second MCU to power, house and maintain | The ESP32 does its work |
-| Ultimate GPS | Only there to discipline the clock offline | NTP over Wi-Fi, `TIME_SYNC` from the station, and the FeatherWing's RTC in between |
+| Ultimate GPS | Only there to discipline the clock offline | The station's NTP-disciplined clock, delivered as `TIME_SYNC`, with the FeatherWing's PCF8523 holding it in between. The node never speaks NTP itself |
 | Feather's LiPo charger | Cells are charged off the node today | Nothing for now; a TP4056 or a board with onboard charging when solar arrives |
 
 **What this costs, stated plainly:** the scientific record now rides on firmware we are writing.
