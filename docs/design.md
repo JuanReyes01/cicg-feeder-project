@@ -126,20 +126,54 @@ Autonomy is explicitly **not** a goal for this iteration. Cells are charged off 
 solar comes later. The numbers below are recorded so they are ready when it matters, not to drive
 decisions now.
 
-**Each device powers itself.** They share no wire at all, not even a ground — everything between
-them travels by radio.
+**The live trap is one board on one cell.** There is no second device to power and nothing left to
+keep apart: the ESP32, the RFID reader, the SD card, the RTC, the radio and the servo all run from
+the same 1S LiPo cell, and everything inside that board shares a ground, the servo's PWM line
+included.
+
+| Device | Powers | Supply |
+|--------|--------|--------|
+| The trap, one board | ESP32, RFID reader, SD, RTC, servo | 1S LiPo: buck-boost to 3.3 V for the ESP32, boost to ~5 V for the reader and for the servo (measured 4.9-5.0 V at the servo's own supply cable, 2026-09-27). Whether that boost is shared between the two, or the servo has one of its own, is **not established** — see [wiring](hardware/wiring.md#power) |
+
+**Alternative, still buildable, not the live configuration** (`[env:reader_gateway]` plus
+`[env:release]` or `[env:release_selftest]`): two devices, each powering itself, sharing no wire at
+all, not even a ground — everything between them travels by radio.
 
 | Device | Powers | Supply |
 |--------|--------|--------|
 | 1, reader | ESP32, RFID reader, SD, RTC | 1S LiPo, buck-boost to 3.3 V + boost to 5 V for the reader |
 | 2, release | ESP32, servo | 4×AA pack: the servo directly, and a buck down to 3.3 V for the ESP32 |
 
-Device 2's buck can be the **LM2596 already on hand**: it needs at least 4.5 V in, which the AA pack
-provides over most of its life, and it is finally in the role it was built for. Its 5 mA quiescent
-draw is worth remembering when autonomy becomes a goal, but not today.
+~~Device 2's buck can be the **LM2596 already on hand**~~ — retracted 2026-09-27 with the AA pack.
+It needs at least 4.5 V in and a 1S cell tops out at 4.2 V, so it cannot serve the live node at all:
+the same objection that rules out the board's own AMS1117. It stays on the shelf, recorded here so
+nobody sources one twice, and its 5 mA quiescent draw is why it would not have been the right part
+for an autonomy build either.
 
 The servo keeping its own pack is not a choice any more, it is the shape of the system: the release
 is a separate device, so a firing servo cannot sag anything the reader depends on.
+
+**Amended 2026-09-27 — true of the two-board configuration only, and the live trap inverts it.** The
+servo is on the same board and the same cell as the reader, the SD card, the RTC and the radio, so
+the isolation the paragraph above describes is gone, and `[env:trap]` deliberately accepts the risk
+as the cost of one board doing the whole job. Its own POWER WARNING holds the number: a 4×AA pack fed
+straight to a servo sagged from 5.39 V to 3.4 V under load and rebooted the board repeatedly,
+measured on the bench 2026-09-26. **That measurement is not void, it changed target.** The mechanism
+was never "alkaline cells are weak", it was *servo spike → shared rail sags → something resets*, and
+the AA pack sat **above** the servo's 4.8-6.0 V rating while a 1S cell sits **below** it, so the
+headroom shrank. What changed is the victim: with AA the ESP32 browned out, which is loud. If the 5 V
+boost is shared with the reader — **not yet established** — the victim is a silently lost read
+instead: no reset, no log, just an animal that visited during the arming sweep and went unrecorded
+while `/health` stayed green. The test that settles it needs no hardware change, and the fixes in
+order if it is shared are its own rail, then a 470-1000 µF local bulk capacitor, then the mechanical
+latch of open question 1; all three are in [wiring](hardware/wiring.md#power). Until it is settled,
+give this board's own rail real margin before trusting it unattended.
+
+It is amended in place rather than deleted because the firmware quotes it by name: `[env:trap]`'s
+POWER WARNING and `apps/reader/main.c`'s own header both cite this exact sentence to say it no longer
+holds. A reader who found those two and not this amendment would have to work out for themselves
+which document was lying — and the sentence is the one someone relies on to decide a trap needs no
+bulk capacitor, no separate servo rail and no brownout margin.
 
 **The cell.** A single 8870129 LiPo pouch, 3.7 V nominal, sold as 10,000 mAh. Treat that rating as
 unproven: the code means 8.8 × 70 × 129 mm, which is 79.4 cm³. 10 Ah at 3.7 V is 37 Wh, or
