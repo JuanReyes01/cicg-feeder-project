@@ -174,6 +174,20 @@ saying so, not because the station remembers what it once commanded.
 | `0x86` | `GET_BACKLOG` | `after_msg_id` (2), `max_events` (2) — "send me what I have not acknowledged" |
 | `0x7F` | `ACK` | `acked_msg_id` (2), `status` (1) |
 
+**`GET_STATE` (0x84) and `GET_BACKLOG` (0x86) have no node implementation, as of 2026-09-27.** Both
+rows stay exactly as they are — the allocations are real and the station's encoders depend on those
+widths — but both are station-side only. `components/station_proto` defines neither, its own header
+scoping them to "a later slice", and `apps/reader/main.c`'s `dispatch_station_frame()` — the live
+dispatch, since `[env:trap]` builds `-DAPP_READER` — branches on 0x81/0x82/0x83/0x85/0x7F and has no
+`else`. An unrecognised `msg_type` is dropped with nothing on the link and no `FAULT`, so the station
+cannot tell a command refused from a command never understood. That silence is the opposite of the
+choice made one row up, where `ARM` deliberately answers with a `FAULT` rather than sitting pending.
+
+The two are not in the same state on the station either. `GET_STATE` is encoded but no caller sends
+it, so nothing is lost yet — it is the obvious wiring for a "refresh this trap now" control that
+would do nothing at all, and do it silently. `GET_BACKLOG` **is** sent, today, on the rotation; the
+Delivery section records what that costs.
+
 **`ARM.expires_epoch` is a deadline on the *order*, not on the armed state.** It answers one question,
 at the moment the frame arrives: is this command too old to obey? A node whose clock it cannot judge
 obeys and says so, rather than deciding blind — `local_trap_arm_expiry_verdict()` in
@@ -211,6 +225,28 @@ Long Fast; ten nodes at a couple of hundred events a day keep the channel under 
 channel that idle, pushing immediately is cheaper than scheduling, and it gives real time for free.
 
 The scheduled turn exists as the **recovery** path:
+
+**Steps 1–4 are the intended recovery path. As of 2026-09-27 the node implements none of it.**
+`dispatch_station_frame()` in `apps/reader/main.c` has five branches — `ARM`, `DISARM`,
+`SET_TARGETS`, `TIME_SYNC`, `ACK` — and `STATION_MSG_GET_BACKLOG` does not exist in
+`components/station_proto`, whose own header says `GET_BACKLOG` "is still messages.md's job for a
+later slice". The card is not the buffer step 1 claims: it holds the raw per-read CSV
+(`components/sd_record` — `tag,timestamp_utc,clock_trusted`), written from the tag-read loop only,
+with no `msg_id`, no cursor and no replay API. A `CAPTURED` never reaches it at all, which makes step
+1's "every event" false for the one event class this project exists for. Nor is there a cursor to
+replay from, as step 2 assumes: only `HELLO` sets `ack_required` and the station `ACK`s nothing else,
+so the node never learns an acknowledged `msg_id`. That cursor lives only in the station's own
+`node_cursor`.
+
+**The station half is real and already transmitting.** It sends `GET_BACKLOG` to each polled node once
+per `heartbeat_interval` (`adapters/scheduler.py::poll_node`) and gets no reply;
+`config.DEFAULT_BACKLOG_RETRY_BUDGET` then gives up after three silent attempts and the rotation moves
+on, so the skip is indistinguishable from a node that was out of radio range. A node offline for hours
+therefore loses those events permanently and is recorded as silent — the opposite of what step 4
+promises. Do not delete the station side to make this document true: it is the half that works, and
+this section is the contract the node half still owes. Three things left to build — an event journal
+on the card keyed by `msg_id`, `ack_required` on event uplinks so a cursor can advance, and a
+`GET_BACKLOG` branch in dispatch.
 
 1. Every event is written to the node's SD card before it is transmitted. The card is the buffer.
 2. The station acknowledges by `msg_id`. Everything after the last acknowledged `msg_id` stays
