@@ -206,7 +206,7 @@ That is the difference this entry was asking for: the feeder is now a permanent 
 instrument, not only a trap that announces catches. `VISIT` (0x03) as a distinct per-read message
 stayed unimplemented and is not needed — `READS` carries the same information in fewer frames.
 
-### Target lists are a `#define`
+### ~~Target lists are a `#define`~~ Node half built 2026-09-27
 
 **The node half landed 2026-09-27.** `SET_TARGETS` (0x83) is implemented in
 `components/target_list` — `seq`/`seq_total` reassembly, applied only on a complete set, and persisted
@@ -218,7 +218,8 @@ re-pushed after every power cut, and that post-boot uplink is exactly what used 
 What is still missing is the other direction: there is no `GET_TARGETS`. The station can *detect* a
 `targets_version` mismatch but cannot read back what a node actually holds, so a freshly-started
 station shows an empty `targets` array for a trap that is in fact hunting a tag. That is the remaining
-gap, and it is smaller than this entry's original one.
+gap, it is smaller than this entry's original one, and it now has its own heading directly below so a
+reader scanning headings can see it.
 
 What changed on the station side 2026-09-26 (previous section): the "operator side" this line used to
 describe was one hex textarea per trap. It is now a shared specimen roster — `messages.md`'s open
@@ -229,8 +230,29 @@ reconciliation and resend stay exactly as per-trap as before* — `adapters/comm
 reads back one trap's own stored tags and sends one trap its own chunked frames, called once per
 known trap instead of once for an operator's single edit. Until a node actually applies what it
 receives, every frame this sends is still correct-and-unconfirmed, never correct-and-delivered — the
-same honest distance `adapters/command_sender.py`'s own docstring already names for the wire it has
-no firmware to be proven against yet.
+same honest distance `adapters/command_sender.py`'s own docstring already names. That docstring has
+itself narrowed since it was written: the receiving firmware now exists and was bench-proven the same
+day (first paragraph above), so what is missing is no longer a wire with no firmware behind it. It is
+the station's own test suite, which still cannot prove delivery end to end — `station_link` is absent
+from *this* repository, which is all that docstring can honestly claim about it.
+
+### The station cannot read back what a node is hunting (`GET_TARGETS`)
+
+Given its own heading because the entry above is struck, and this file is triaged by scanning headings.
+The half that landed and the half that did not were sharing one title, so the landed half was being
+re-proposed and the missing half was invisible.
+
+There is no `GET_TARGETS` opcode on either side: zero occurrences in `feeder-node-firmware`, zero in
+`feeder-field-station/src`. `SET_TARGETS` (0x83), in the other direction, is implemented and
+NVS-persisted — see the struck entry above. So the station can only ever *detect* a disagreement: it
+bumps a desired `targets_version`, sends it, and compares it against the node-reported
+`targets_version` that arrives in telemetry (`app.py`, `domain/traps.py`, rendered as *pendiente de
+confirmar* on the page). It never reads the list itself back.
+
+The visible consequence is an absence, not a wrong value: a freshly-started station shows an empty
+`targets` array for a trap that is in fact hunting a tag. That is the rule at the bottom of this file
+inverted — not state that was true once presented as true now, but state the node holds right now
+presented as nothing at all. To an operator the two read identically: confident, and unchecked.
 
 ---
 
