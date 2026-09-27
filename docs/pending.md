@@ -100,14 +100,51 @@ survived. What remains open is narrower and is recorded separately below: the st
 *read* a node's target list (`GET_TARGETS`), so a fresh station shows an empty `targets` array for a
 node that is in fact hunting a tag.
 
-### The servo holds the trap armed by stalling against its stop
+### ~~The servo holds the trap armed by stalling against its stop~~ Closed by measurement 2026-09-27
 
-`design.md`'s own first open question. A servo pushing against its mechanical end draws stall current
-for as long as the trap is armed — hours or days. On a 4×AA pack that is not a deployment, it is a
-countdown.
+`design.md`'s own first open question, and the most expensive item this file has carried: a servo
+pushing against its mechanical end draws stall current for as long as the trap is armed — hours or
+days — and the prescribed fix was a mechanical latch nobody had built, with "everything else on this
+list is cheaper than it" written underneath.
 
-**Fix**: a mechanical latch that holds the trap without power. This is a build problem, not a
-firmware one, and everything else on this list is cheaper than it.
+**The mechanism already latches.** Verified on the bench 2026-09-27 by disconnecting the servo's
+power with the trap armed, repeatedly: the linkage sits over-centre and the cord stays trapped with
+no signal and no supply at all. The latch was never owed as a build step. What was owed was the
+measurement, and it cost nothing but somebody finally trying it — against a requirement ("a trap
+cannot go outside until the mechanism holds without power") that had been treated as a hardware
+purchase for weeks.
+
+Two separate measurements close this:
+
+- **The geometry was inherited, and being wrong cost two servos.** `TRAP_CYCLE_ANGLE_ARMED` came
+  from the two-button prototype as `0` — the servo's own mechanical end. Measured by hand on this
+  mechanism 2026-09-27, jogging one step at a time from rest with the servo watched rather than
+  commanding a guess: it rests at **70** and arms at **50**, so the real travel is **20 degrees,
+  downward from rest**, and the inherited `0` was three and a half times that. Every arming sweep
+  therefore ended stalled against a stop the arm could never reach. `[env:trap]` in
+  `platformio.ini` sets `-DTRAP_CYCLE_ANGLE_ARMED=50`; `TRAP_CYCLE_ANGLE_REST` 70 and
+  `TRAP_CYCLE_HOLD_BACKOFF_DEG` 0 are `components/trap_cycle/trap_cycle.h`'s defaults, which this
+  mechanism happens to match. Those two files are where the numbers live — a board flashed from a
+  document is a board flashed from a copy.
+- **ARMED no longer drives the servo at all.** `6773e51`: the firmware drives through the
+  `LOCAL_TRAP_SETTLE_MS` window (3 s) and then releases, the same as IDLE and FIRED, *because* the
+  latch holds without it. ARMING keeps driving unconditionally — the arm is still travelling and has
+  nowhere to hold yet.
+
+What this does **not** prove, and is the part to keep: the latch is a property of *this* linkage,
+found by measurement, not a designed part with a tolerance. A rebuilt mechanism, a second arm, a
+different horn mounting — each has to be re-verified the same way, de-energised while armed and
+watched, before anyone relies on it. And the two-board builds still stall: `[env:release]` and
+`[env:release_selftest]` set no `TRAP_CYCLE_ANGLE_ARMED`, so they compile the header default `0`, and
+`apps/release/main.c` rewrites the angle every loop pass. They are not deployed — the live trap is
+one board, `[env:trap]` — and `platformio.ini` carries the warning at the environment itself, which
+is why the firmware comments pointing at "pending.md's first hardware item" stay true of them.
+
+One correction worth making explicit, because the old wording is the kind an engineer costs a fix
+against: this entry said "on a 4×AA pack that is not a deployment, it is a countdown". **The 4×AA
+pack is retired** — the node runs from one 1S LiPo cell (3.0–4.2 V), with the servo on a 5 V boost —
+so the countdown is gone twice over: nothing sustains the draw, and the pack it would have drained
+does not exist any more.
 
 ### Nothing knows whether the arm actually reached the wall
 
@@ -115,8 +152,26 @@ firmware one, and everything else on this list is cheaper than it.
 finishes, not when the arm meets the stop. An arm that jams halfway still reports `armed`, and the
 station will show a trap that is primed when it is not.
 
+**The reason is physical, and it is not a measurement anybody still owes.** A hobby servo closes its
+position loop *inside its own case*: the potentiometer on the output shaft is wired to the servo's
+own control chip, and there is no wire out. Three wires leave it — ground, supply, PWM in — and
+nothing comes back. So `wall_reached()` compares the firmware's own record of where it *commanded*
+the arm (`tc->angle`) against a constant (`TRAP_CYCLE_ANGLE_ARMED`), and it cannot compare anything
+else, because there is nothing else on this board to compare against. A blocked servo never reports
+the block; it answers by drawing more current, silently. The two servos this mechanism has already
+killed are the evidence that the feedback does not reach the ESP32.
+
+Worth stating plainly, because the alternative wording invites the wrong work: this is **not
+observable from this board**, rather than unmeasured. "Nobody has measured it yet" reads as an
+invitation to infer the arm's position from the node — stall-current sensing, or a timing heuristic
+that calls a jam from how long a sweep took. That is a week of instrumentation, and a fragile
+inference, spent to approximate what a 40-cent switch simply states.
+
 **Fix**: a limit switch on a spare GPIO with an internal pull-up — the prototype's own comment says
-so. `wall_reached()` is the single function it lands in.
+so. `wall_reached()` is the single function it lands in, and the code is already shaped for it:
+`trap_cycle.c`'s own header names the seam, where a switch replaces the angle comparison with a
+reading the caller resolves, the same split `button_debounce.h` already uses to keep GPIO reads out
+of a host-tested component.
 
 ### A release board that reboots while armed frees the animal in silence
 
