@@ -212,7 +212,7 @@ channel, **raw readings never go over the radio**. Events do, and comfortably �
 
 | # | Question | Why it matters |
 |---|----------|----------------|
-| 1 | What holds a trap armed — the servo or a mechanical latch? | Today the servo holds against its stop, drawing stall current for as long as the trap is armed. It has to become mechanical before a trap goes outside. |
+| ~~1~~ | ~~What holds a trap armed — the servo or a mechanical latch?~~ | **Answered on the bench 2026-09-27: the mechanism latches over-centre and holds with the servo completely de-energised.** Verified by disconnecting the servo's power with the trap armed, repeatedly, and watching the cord stay trapped every time. The answer is in the end *neither*: the servo sets the latch and then has no further job, so the firmware drives the PWM only until the arm has had 3 s to settle and then releases the pin (`components/local_trap`, firmware commit `6773e51`) instead of holding a stop it cannot quite reach for as long as the trap is armed. This was the most expensive open item on the board — "a trap cannot go outside until the mechanism holds without power" — and it is closed by measurement, not by argument. What it does **not** prove: it is a property of *this* mechanism and not of the firmware, so a rebuilt, mirrored or re-horned arm has to be re-verified the same way; and it says nothing about whether the cord is actually on the arm, which is open question 5's remaining half. **The geometry that makes it work, measured by hand on this mechanism 2026-09-27 and not inherited:** rest at 70, armed at 50 — 20 degrees of travel, downward from rest — with no hold-backoff (`TRAP_CYCLE_ANGLE_REST`, `TRAP_CYCLE_ANGLE_ARMED`, set in `platformio.ini`'s `[env:trap]`, and `TRAP_CYCLE_HOLD_BACKOFF_DEG 0`). The prototype's inherited 0 was three and a half times this arm's real travel, so every sweep ended stalled against a stop it could never reach: that cost **two servos** before anybody measured the range, which is why the numbers are written down here and not only in a build flag. |
 | 2 | What is the reader's range on the coil, in centimetres? | **Partly answered on the bench, 2026-09-23: the tag has to pass almost entirely through the coil.** That is centimetres, not tens of them, and it turns the feeder's geometry into part of the detection system: the coil has to encircle the exact spot where the bird puts its head, not sit near it. Still to measure properly, with the tag on the real mechanism. |
 | 3 | Is there a location with permanent power for the station? | The station listens continuously and is the one device that should not be on battery. |
 | ~~4~~ | ~~Does a trap fire on any tag in a shared list, or does each trap have its own?~~ | **Answered 2026-09-26: one list, shared by the whole network.** The study decides which animals matter, not the feeder. So `SET_TARGETS` may be broadcast to `0xFFFF` — the node's own `node_id` check admits it (`apps/reader/main.c`), and the station recomputes and re-pushes the shared list to every known trap on a roster edit, so editing "this trap's" targets edits every trap's. R3's per-trap versioning is unaffected: the list is one, only the *confirmation* is per trap. Full rationale: [messages.md open question 2](protocol/messages.md). |
@@ -685,5 +685,11 @@ before.
   instead of rewriting the device.
 - **Flush every reading to the SD card** rather than buffering in RAM, and treat a failed write as a
   `Fault`. A logger that silently stops logging is worse than one that reports it cannot.
-- **Hold the armed position mechanically, not with servo torque** — open question 1. It changes the
-  mechanism, so the later it is found, the more it costs.
+- **~~Hold the armed position mechanically, not with servo torque~~ — done, and it was already true:
+  verified on the bench 2026-09-27** by de-energising the servo with the trap armed, repeatedly, and
+  watching the over-centre linkage hold the cord with no signal at all. The item was right about the
+  cost — it does change the mechanism — but this mechanism turned out to have the property already,
+  and nobody had tried the one-minute test that shows it. The firmware now stops driving the PWM
+  while `ARMED` because of it (commit `6773e51`), which removes the sustained stall this bullet, the
+  power section and three hardware notes were all written around. Open question 1 carries the
+  evidence and what it does not prove.
