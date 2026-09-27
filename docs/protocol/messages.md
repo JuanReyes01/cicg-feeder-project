@@ -20,11 +20,12 @@ yet send an `ACK` for a downlink command it obeys — there is no `station_encod
 station's command resends run on backoff plus `HEARTBEAT` reconciliation, not on a node
 acknowledgement.
 
-Station-only, no node implementation: `VISIT` (0x03), `GET_STATE` (0x84), `GET_BACKLOG` (0x86) and, as
-of this revision, `GET_TARGETS` (0x87) with its answer `TARGETS` (0x07). The station already decodes
-`VISIT` and sends `GET_BACKLOG` on its rotation (`adapters/scheduler.py`), and now sends `GET_TARGETS`
-the same way and decodes `TARGETS` when it arrives; a node receiving any `GET_` today ignores it without
-a word, and no node has ever sent a `TARGETS` frame for the new decoder to receive.
+Station-only, no node implementation: `VISIT` (0x03), `GET_STATE` (0x84) and `GET_BACKLOG` (0x86). The
+station already decodes `VISIT` and sends `GET_BACKLOG` on its rotation (`adapters/scheduler.py`); a
+node receiving either `GET_` still ignores it without a word. `GET_TARGETS` (0x87) and its answer
+`TARGETS` (0x07) left this list the same day they joined it: the station sends `GET_TARGETS` on its
+rotation and decodes `TARGETS` when it arrives, and the node now answers too —
+`dispatch_station_frame()` in `apps/reader/main.c` calls `send_targets_reply()`.
 
 ## Two links, one frame format
 
@@ -84,7 +85,7 @@ four values the gateway role added to that same channel and that same `msg_type`
   node addresses and nothing breaks when a node's lease changes. COBS framing applies exactly as it
   does on the serial line — TCP is a byte stream with no delimiters either.
 - **Small.** A frame fits in 250 bytes, the ESP-NOW v1 limit and a sane LoRa payload.
-- **Events, and — since 2026-09-26 — readings too.** This bullet read "**Events, not readings.** Raw
+- **Events, and — since 2026-09-25 — readings too.** This bullet read "**Events, not readings.** Raw
   readings never cross this protocol. Visits and captures do." until 2026-09-27, while `READS` (0x06)
   sat in the uplink catalogue below it, built, shipped and running on hardware. The principle was true
   of the transport it was written against and of nothing else: it is a LoRa bandwidth argument
@@ -186,7 +187,7 @@ on the difference: `FAULT_CODE_REFUSES` cancels the pending command a code names
 that the node could not judge the deadline and **obeyed anyway**. The command was applied, so
 cancelling it would be a second lie stacked on the first.
 
-**`READS` (0x06), added 2026-09-26.** The node reports every tag it reads, not only the ones on the
+**`READS` (0x06), added 2026-09-25.** The node reports every tag it reads, not only the ones on the
 target list, and it does **not** aggregate them into visits — see `design.md` 3.3 ruling 2's amendment
 for why that ruling was reversed. A feeding animal produces dozens of reads in seconds, so one frame
 per read would spend a 9-byte header on 11 bytes of content; a batch spends it once on up to 17.
@@ -256,8 +257,8 @@ saying so, not because the station remembers what it once commanded.
 rows stay exactly as they are — the allocations are real and the station's encoders depend on those
 widths — but both are station-side only. `components/station_proto` defines neither, its own header
 scoping them to "a later slice", and `apps/reader/main.c`'s `dispatch_station_frame()` — the live
-dispatch, since `[env:trap]` builds `-DAPP_READER` — branches on 0x81/0x82/0x83/0x85/0x7F and has no
-`else`. An unrecognised `msg_type` is dropped with nothing on the link and no `FAULT`, so the station
+dispatch, since `[env:trap]` builds `-DAPP_READER` — branches on 0x81/0x82/0x83/0x85/0x87/0x7F and has
+no `else`. An unrecognised `msg_type` is dropped with nothing on the link and no `FAULT`, so the station
 cannot tell a command refused from a command never understood. That silence is the opposite of the
 choice made one row up, where `ARM` deliberately answers with a `FAULT` rather than sitting pending.
 
@@ -310,14 +311,18 @@ What is genuinely unbounded is only the encoder underneath: `domain/payloads.py`
 `encode_set_targets()` splits a list of any length and will emit `seq_total = 6` without complaint. The
 bound lives in the routes, so anything that reaches the chunker without passing one is unbounded again.
 
-**The two numbers are safe today by coincidence, and the coincidence is the thing to write down.** 135
-is a *reassembly buffer*: five parts, because a five-part `received_mask` fits in one byte
-(`components/target_list`). 81 is a *pacing allowance*: three frames, because the station's shared
+**The two numbers are coupled on purpose, in one direction, and only in prose.** 135 was set a full
+`SET_TARGETS` frame (27 tags) above 81, deliberately: `components/target_list`'s own header comment
+defends it against this document's "81-tag-per-trap ceiling" by name, because broadcasting to the
+whole network only ever grows the practical roster, never shrinks it. Five parts is **also** small
+enough that the `received_mask` below fits in a single byte with headroom — a secondary convenience,
+not the reason for the number. 81 is a *pacing allowance*: three frames, because the station's shared
 token bucket never holds more than `DEFAULT_CAPACITY = 3.0` tokens, and a chunked send needing more
-tokens than the bucket can ever hold would be refused forever rather than merely paced. Neither number
-is derived from the other; nothing in either file computes against the other side's constant. Compare
-them in **parts** rather than tags and the coupling is one line: the station will emit at most
-`int(DEFAULT_CAPACITY)` parts, the node accepts `TARGET_LIST_MAX_PARTS` = 5, and 3 ≤ 5 — today.
+tokens than the bucket can ever hold would be refused forever rather than merely paced. Nothing in
+either file computes against the other side's constant — the coupling is a comment, not an equation —
+so a change on either side can still silently stop agreeing with the other. Compare them in **parts**
+rather than tags and the coupling is one line: the station will emit at most `int(DEFAULT_CAPACITY)`
+parts, the node accepts `TARGET_LIST_MAX_PARTS` = 5, and 3 ≤ 5 — today.
 
 Raise the pacer's capacity past 5 — a plausible change now the link is a USB cable at ~230 frames/s
 rather than LoRa Long Fast, and the pacer's own default is already sized to that cable — and the
@@ -326,8 +331,9 @@ station starts emitting six parts. At that point the node refuses the whole gene
 and the UI shows it as sent: a pacing tune, made for airtime reasons, silently becomes a protocol
 violation. Whoever next touches `DEFAULT_CAPACITY` is changing a limit this contract pins, and has no
 way to know it from that constant's own side. The station's `requirements.md` S16 records the 81 and
-not the 5; until it names this ceiling too, this paragraph is the only place the two ends of the
-coupling appear together.
+not the 5; `components/target_list` and `docs/pending.md` both already name the 81-to-135 relationship,
+but neither carries the pacing-capacity hazard above — raising `DEFAULT_CAPACITY` past 5 is this
+paragraph's own contribution, and it stays the one place that argument is written down.
 
 **That 27 is a consequence, not a constant.** With the widths above, `SET_TARGETS`'s own header is
 2 + 2 + 2 + 1 = 7 bytes, leaving 193 for tags, and `193 ÷ 7 = 27`. The number written here before the
@@ -373,12 +379,13 @@ generation is proof the node has already moved past the old one, so the old, par
 never complete, and completing it anyway would risk splicing a stale generation's tags in beside a
 newer one's.
 
-**Station-only, as of 2026-09-27.** `apps/reader/main.c`'s `dispatch_station_frame()` still branches on
-0x81/0x82/0x83/0x85/0x7F alone (see the `GET_STATE`/`GET_BACKLOG` paragraph above) — a `GET_TARGETS`
-frame lands on that same unrecognised branch and is dropped exactly as `GET_STATE`/`GET_BACKLOG` already
-are, silently, with no `FAULT`. Until a node answers, every `GET_TARGETS` this station sends is
-unconfirmed by construction, the same honest distance `adapters/command_sender.py`'s own docstring
-already names for `SET_TARGETS`'s delivery.
+**Both sides implement this pair, as of 2026-09-27.** `apps/reader/main.c`'s `dispatch_station_frame()`
+now branches on `GET_TARGETS` too (see the `GET_STATE`/`GET_BACKLOG` paragraph above, which is
+unaffected — those two remain the only downlinks with no node side): `station_decode_get_targets()`
+accepts the frame and `send_targets_reply()` answers with the node's own committed list, chunked the
+same way `SET_TARGETS` already is. `adapters/command_sender.py`'s own docstring still calls a *sent*
+`SET_TARGETS` correct-and-unconfirmed, never correct-and-delivered — reading a `TARGETS` reply back is
+what closes that distance, the same shape `GET_TARGETS` exists for.
 
 ## Delivery: push first, reconcile on a turn
 
