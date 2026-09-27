@@ -342,6 +342,21 @@ Two consequences, both built exactly as decided:
   answered 2026-09-26). `GET`/`PATCH /api/specimens` are the new interface: an operator manages the
   roster and marks who is wanted, in Spanish, 44px targets, no build step — the per-trap hex textarea
   is gone from the page. See "Target lists are a `#define`" below for how a mark reaches a trap.
+  That roster model is what **dissolves the 81-tag-per-trap ceiling into a selection over a roster** —
+  the wording `app.py`, `tests/test_app_specimens.py` and `components/target_list/target_list.h` all
+  quote from this file, restored here verbatim 2026-09-27 because it had gone missing from this
+  document while three files elsewhere went on citing it. **Dissolves, not removes.** 81 is still the
+  bound, now on the one shared list: `int(pacing.DEFAULT_CAPACITY) × TAGS_PER_SET_TARGETS_FRAME`,
+  3 × 27, the most the station can ever budget tokens for in one chunked send. The node's own ceiling
+  is **135** (`TARGET_LIST_MAX_PARTS × TARGET_LIST_FRAME_MAX_TAGS`, 5 × 27), and `target_list.h`
+  records that it was set a full frame *above* this document's 81 on purpose, citing that phrase by
+  name — a comment, not a computation: nothing in either file computes against the other side's
+  constant. So the two limits are coupled in one direction only, and only in prose. Raise
+  `pacing.DEFAULT_CAPACITY` past 5 — plausible now the link is a USB cable rather than LoRa — and the
+  station emits six parts, the node refuses that whole generation before staging a tag of it
+  (`TARGET_LIST_PART_TOO_LARGE`, reported as `FAULT` `TARGET_LIST_TOO_LARGE`) and keeps hunting its
+  previous list while the page shows the edit as sent. The number that would have warned whoever
+  touched `DEFAULT_CAPACITY` is the number this file had stopped carrying.
 
 **Analysis shapes stayed views, not tables.** `times_seen`/`last_seen` are `specimen_activity`, a real
 SQL `VIEW` over `event`, never columns on `specimen` — a denormalised pair of columns here would have
@@ -424,10 +439,19 @@ that names a command extends the same dict. `messages.md` itself does not number
 this correlation is only as reliable as that one firmware-only convention; an unrecognised code cancels
 nothing, the conservative default.
 
-The second gap — **no way to cancel a pending command from the interface at all** — is also closed:
-`POST /api/traps/{node_id}/cancel`, unconditional, for a command the node never answers at all (not
+The second gap — recorded here in these exact words, **"There is no way to cancel a pending command"**,
+and no way to cancel one from the interface at all — is also closed: `POST
+/api/traps/{node_id}/cancel`, unconditional, for a command the node never answers at all (not
 confirmed, not refused). Survives a restart too: an operator's cancel now has its own place in the
 rehydration race, so a restart cannot silently reinstate a command the operator already cancelled.
+
+That sentence is restored verbatim 2026-09-27, and the reason is worth stating because it applies to
+every heading in this file. Eight places in the station quote it as the record of *why* the cancel
+route exists — `app.py`, `adapters/store.py`, `domain/traps.py`, `domain/events.py`, and four more in
+the test suite —
+and the phrase had been rewritten out of this document while they went on citing it. A citation that
+no longer resolves reads as an invented rationale, and the natural response to one is to delete the
+comment or rewrite the code it was guarding. Restyling a heading here is an edit to that graph.
 
 The remote `Armar` affordance went with it, not patched: on the two-board bench, arming a trap meant a
 person placing the cord over the mechanism, and no downlink could stand in for that — settled by the
