@@ -39,7 +39,10 @@ servo on one board, reporting over ESP-NOW to a gateway ESP32 that bridges to th
 serial (`feeder-station --transport serial`). Arming is a station command, not a button at the
 feeder. The station runs and serves its page. The two-board reader + release split still builds
 (`[env:reader]`, `[env:release]`) but is not the live configuration. Still on jumpers, and not yet
-validated in the field. See the roadmap in the architecture document.
+validated in the field. The jumpers are a chosen stage with a named exit — the wiring still changes
+most weeks, so it stays reversible until it becomes a PCB — and not a defect to solder away early.
+What the stage costs is diagnostic: a loose jumper presents as a software bug, and cost three false
+diagnoses in one day. See the roadmap in the architecture document.
 
 The line this replaces said the trap fired from two buttons, the reader was not yet wired to an
 ESP32, and the station did not exist. Every clause was true when it was written on 2026-09-22 and
