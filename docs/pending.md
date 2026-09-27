@@ -41,14 +41,17 @@ frames need encryption and authentication? Who could plausibly interfere at the 
 answered 2026-09-26, *"no, and deliberately"*, and that was a defensible answer **against the
 threat model it was asked about**: a small known network, public observation data, and weeks of
 cryptography better spent on a servo that was still stalling. The model was *a private Wi-Fi with
-four laptops on it*. The live model is *anything within metres of a feeder*. The answer may well
-come out the same way; nobody has been asked the new question. Note which way the stake runs while
-asking it: the payload is public hummingbird data, but `ARM` and `FIRE` are actuator commands, and
-the same missing check that lets a frame lie about `node_id` lets one spring a trap.
+four laptops on it*. The live model is *anything within metres of a feeder*. `messages.md`'s open
+question 6 already asks exactly this — whether question 1's answer survives the live transport — and
+it is still open there, not here: this entry tracks the reach and the impersonation mechanism; that
+one tracks the re-decision. The answer may well come out the same way. Note which way the stake runs
+while asking it: the payload is public hummingbird data, but `ARM` and `FIRE` are actuator commands,
+and the same missing check that lets a frame lie about `node_id` lets one spring a trap.
 
 **Who owns this half.** The transport sentences above will keep changing as the uplink settles;
-`pending.md` owns the **security** half, and it must not be deleted along with the next round of
-TCP wording.
+`pending.md` owns the **reach** — this entry must not be deleted along with the next round of
+transport wording. The re-decision itself is `messages.md`'s open question 6, not this file's to
+close.
 
 **Fix**: depends entirely on that answer. If the range is trusted, record that as a decision, dated,
 and taken against the ESP-NOW threat model rather than the Wi-Fi one. If it is not, the frame needs
@@ -181,11 +184,15 @@ holding the net, possibly with an animal already caught but not yet reported —
 to rest on boot. **That is the same physical motion as firing.** The net opens, and nothing calls
 `mark_fired()` on that path, so no `FIRED` and no `CAPTURED` are ever sent.
 
-An animal released with nobody told. Found by reasoning, not measured — and it needs the mechanical
-latch anyway, since a latch would hold through the reboot instead of depending on a servo that
-forgets.
+An animal released with nobody told. Found by reasoning, not measured — and the mechanical latch
+verified elsewhere in this file does **not** rescue this case: the latch holds the arm against an
+external force with the servo de-energised, but `trap_cycle_init()`'s boot sequence actively commands
+the servo back to rest, the same motion as firing, whether or not the linkage is latched. "Does the
+mechanism hold without power" and "what does the firmware command on boot" are different questions,
+and only the second is this entry's hazard.
 
-**Fix**: the arm state has to survive a reboot (NVS), or the mechanism has to hold without power.
+**Fix**: the arm state has to survive a reboot (NVS), so boot does not command a fresh sweep to rest.
+A mechanism that latches without power does not, by itself, answer this.
 
 ### The prototype runs on jumpers, and a loose one fails silently
 
@@ -199,15 +206,14 @@ The line measured **0.87 V at rest**. A serial line idles *high*; a line sitting
 makes the UART see a permanent start bit, which is exactly the byte pattern observed. The cause
 was a **loose connection**, fixed by reseating the jumpers — nothing was on the wrong pin.
 
-**The jumpers themselves are a chosen stage, not an oversight.** Recorded 2026-09-27, because three
-documents describe this wiring as a deficiency and none says it is deliberate: the prototype stays on
-jumpers **until it becomes a PCB**. A rig still being rewired weekly is the wrong thing to solder —
-the reader's RX pin has already moved (GPIO27 → GPIO14), and the servo has already landed on GPIO26
-on a board that did not previously have one; both would have been desoldering jobs. So this entry is
-not a standing complaint to act on at the bench. It is the price of that stage, stated once, with the
-exit named: **a board**. What blocks a field deployment is that board-and-enclosure step, and the
-roadmap (`design.md` §4, P0–P6) has no phase for it — which is its own gap, and the reason "solder
-it" keeps looking like work somebody could start today.
+**The jumpers themselves are a chosen stage, not an oversight, and `wiring.md`, `design.md` and the
+README now all say so.** The prototype stays on jumpers **until it becomes a PCB**. A rig still being
+rewired weekly is the wrong thing to solder — the reader's RX pin has already moved (GPIO27 → GPIO14),
+and the servo has already landed on GPIO26 on a board that did not previously have one; both would
+have been desoldering jobs. So this entry is not a standing complaint to act on at the bench. It is
+the price of that stage, stated once, with the exit named: **a board**, which is now its own roadmap
+phase — `design.md` §4's P7, gating P5's ten-feeder field deployment — rather than work somebody could
+start at the bench today.
 
 Three things worth keeping:
 
@@ -451,27 +457,24 @@ Given its own heading because the entry above is struck, and this file is triage
 The half that landed and the half that did not were sharing one title, so the landed half was being
 re-proposed and the missing half was invisible.
 
-**Being built as of 2026-09-27 — the station half, not the node half.** The opcodes are allocated and
-the protocol is written: `GET_TARGETS` (0x87) downlink with an empty payload, answered by `TARGETS`
-(0x07) whose payload mirrors `SET_TARGETS`'s exactly — `targets_version` (2), `seq` (2), `seq_total`
-(2), `count` (1), `tag[7] × count` — with catalogue rows for both now in `messages.md`. The station
-side is landing today. **The node side does not exist**: zero occurrences of `GET_TARGETS` anywhere in
-`feeder-node-firmware`. This entry therefore stays open with its scope halved, and the honest
-statement of what it is open on is that a request now exists which nothing answers. Until a node
-answers, every `GET_TARGETS` the station sends is ignored *silently* — an opcode a node does not know
-draws no `FAULT` — so a station that asks and hears nothing still cannot tell "this node holds no
-list" from "this node cannot be asked".
+**Both sides answered this, 2026-09-27.** The station side landed first: `domain/payloads.py` encodes
+`GET_TARGETS` and decodes `TARGETS`, `adapters/command_sender.py` sends `GET_TARGETS` when a trap's
+reported list is stale, and `adapters/store.py`'s `SCHEMA_VERSION 4` caches what comes back. The node
+side followed the same day: `dispatch_station_frame()` in `apps/reader/main.c` now branches on
+`GET_TARGETS`, and `send_targets_reply()` answers with the node's own committed list, chunked the same
+way `SET_TARGETS` already is. The station reassembles the reply (`domain/targets_reassembly.py`) and
+applies it to the registry (`adapters/ingest.py`); a mismatch between what was commanded and what came
+back is enough on its own to trigger another `GET_TARGETS`, rather than sitting stale until someone
+notices.
+
+What this closes: a freshly-started station no longer has to render an empty `targets` array as though
+it meant "this trap holds nothing" — it can ask, and get back the tags a node is actually hunting,
+distinct from what was last commanded.
 
 `SET_TARGETS` (0x83), in the other direction, is implemented and NVS-persisted — see the struck entry
-above. Until the read-back closes on both sides the station can only ever *detect* a disagreement: it
-bumps a desired `targets_version`, sends it, and compares it against the node-reported
-`targets_version` that arrives in telemetry (`app.py`, `domain/traps.py`, rendered as *pendiente de
-confirmar* on the page). It never reads the list itself back.
-
-The visible consequence is an absence, not a wrong value: a freshly-started station shows an empty
-`targets` array for a trap that is in fact hunting a tag. That is the rule at the bottom of this file
-inverted — not state that was true once presented as true now, but state the node holds right now
-presented as nothing at all. To an operator the two read identically: confident, and unchecked.
+above. The two lists stay deliberately separate (`messages.md`, "Two lists, kept separate, on
+purpose"): a `TARGETS` reply is not a receipt for `SET_TARGETS`, so a disagreement between them is
+still something the operator sees, not something the station quietly resolves on its own.
 
 ---
 
