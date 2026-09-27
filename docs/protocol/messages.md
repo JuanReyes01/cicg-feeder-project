@@ -34,7 +34,7 @@ There are two radio links in this system, and they are not the same thing:
 | Transport | ESP-NOW, MAC to MAC, encrypted | ESP-NOW on the bench, LoRa in the field |
 | Distance | metres, one hop, never relayed | up to kilometres, relay allowed |
 | What matters | **latency**, in milliseconds | **delivery**, over minutes or hours |
-| Retry | immediately, a few times, then fault | backoff, indefinitely for a capture |
+| Retry | immediately, a few times, then fault | backoff; indefinitely for a capture is a **requirement**, not built — see Reliability |
 
 **The live trap is one board, as of 2026-09-27.** `[env:trap]` builds `-DREADER_LOCAL_SERVO
 -DSTATION_LINK_GATEWAY`: the RFID reader and the servo are on the same ESP32, the servo on its own
@@ -72,7 +72,10 @@ four values the gateway role added to that same channel and that same `msg_type`
   does on the serial line — TCP is a byte stream with no delimiters either.
 - **Small.** A frame fits in 250 bytes, the ESP-NOW v1 limit and a sane LoRa payload.
 - **Events, not readings.** Raw readings never cross this protocol. Visits and captures do.
-- **Every message is acknowledged.** The sender retries until it sees an ACK or gives up loudly.
+- **Every message is acknowledged.** The sender retries until it sees an ACK or gives up loudly. Read
+  this as a requirement: today only `HELLO` meets it. The `CAPTURED` correction under Reliability
+  records what is actually built, and whether this principle stands as written or narrows is a
+  decision still to make, not one this line should be read as having already made.
 - **The node is the authority on its own state.** The station asks; the node reports what is true.
 
 ## Frame
@@ -230,6 +233,21 @@ A `CAPTURED` message never waits for a turn.
 - **`CAPTURED` is special.** It is retried until acknowledged, for as long as the node has power,
   because an animal is waiting. It is also repeated in every `HEARTBEAT` through `state = fired`, so
   a lost alert still surfaces at the next beat.
+
+  **Correction, 2026-09-27.** The retry in that first sentence is a requirement, not a description,
+  and the sentence welded it to a second clause that *is* true — which is what made it convincing. The
+  node sends `CAPTURED` exactly once: `send_captured()` in `apps/reader/main.c` passes flags 0, with
+  `ack_required` clear, and discards the return. `components/hello_announce` is the only ack-retry
+  machine in the firmware and it is `HELLO`-only. The station, for its part, emits an `ACK` only for
+  frames that carried `FLAG_ACK_REQUIRED` (`adapters/ingest.py`), so no `ACK` for a `CAPTURED` is ever
+  sent — the retry could not terminate even if it existed. The mechanism is absent at both ends, not
+  merely unwired at one.
+
+  The second half of the bullet is real. `CAPTURED` carries `state_after`, `HEARTBEAT` carries
+  `state`, and a fired trap keeps reporting `state = fired`. So today the heartbeat is the **only**
+  delivery guarantee a capture alert has, which makes open question 4 below — still open — the period
+  of the only guarantee an animal gets. Do not read this bullet the other way round, as licence to
+  make the heartbeat generous because `CAPTURED` is retried anyway.
 - **Deduplication.** Receivers keep the last N `(node_id, msg_id)` pairs and ignore repeats. Every
   message must be safe to apply twice. That pair alone is not sufficient, and this bullet said it was
   until 2026-09-27: `msg_id` restarts at 1 on every boot, so a restarted node's 1, 2, 3… collide with
@@ -251,7 +269,8 @@ A `CAPTURED` message never waits for a turn.
   node's `HEARTBEAT` reports the version it expects. An edit that has not been delivered is visible
   in the UI as a pending change, never silently assumed.
 - **A node never depends on the station to be safe.** If the link is down, an armed trap stays armed
-  and keeps working, and a fired trap keeps trying to tell someone.
+  and keeps working, and a fired trap keeps re-reporting `state = fired` on every heartbeat until
+  somebody hears it. It does not retry the `CAPTURED` frame itself — see the correction above.
 
 ## The trigger link's channel: device 1 ↔ device 2, and device 1 ↔ device 3
 
