@@ -7,8 +7,10 @@ carry a trap that closes when a target animal is read, so it can be recaptured a
 station collects readings and alerts from the network; a desktop app analyses the data afterwards.
 
 This repository is the umbrella: it holds the planning, the architecture and the contracts that the
-other repositories implement. It contains **no application code**, and it is the single home of
-every cross-cutting document — the others link here rather than keeping their own copy.
+other repositories implement. It contains **no application code**, and it is meant to be the single
+home of every cross-cutting document — the others link here rather than keeping their own copy — with
+one standing exception: the second contract's own text lives in `feeder-analysis`'s `openspec/`, not
+here (see the map row below).
 
 ## Map
 
