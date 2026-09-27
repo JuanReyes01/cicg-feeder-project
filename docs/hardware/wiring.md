@@ -217,7 +217,7 @@ checking it against Device 1's pinout first is how GPIO33 below became a hazard.
 | Servo signal | **GPIO26** | `SERVO_GPIO` in `apps/release/main.c` for this two-board split, and the same pin in `apps/reader/main.c` under `READER_LOCAL_SERVO` (`[env:trap]`), which is the live single-board trap. Not in `src/main.c` — that is only the entry-point dispatcher |
 | Arm button | **GPIO33** | Retired two-board configuration only (`[env:release]`). Internal pull-up, wired to GND. The person places the cord and presses it; the servo winds to its stop and holds |
 | ~~Trigger button~~ | ~~GPIO32~~ | Gone. A target tag read by the reader fires the trap now — there is nothing left for a person to press at fire time |
-| AA pack voltage | GPIO34 | ADC1 through a divider, so it can report it cannot fire. **Not wired yet** — see `docs/pending.md` |
+| Cell voltage | GPIO34 | ADC1 through a divider, so it can report it cannot fire. The divider goes on the **cell**, ahead of any boost — after a boost it reads a flat 5 V. **Not wired yet** — see `docs/pending.md` |
 | Limit switch | — | Not wired. `wall_reached()` in `components/trap_cycle` is the one function it lands in; until then the firmware knows the sweep finished, not that the arm met the wall |
 | Status LED | GPIO2 | Onboard on most devkits |
 | Radio | — | ESP-NOW uses the ESP32's built-in 2.4 GHz radio; no module, no pins |
