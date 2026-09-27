@@ -33,10 +33,21 @@ There are two radio links in this system, and they are not the same thing:
 | | Trigger link | Station link |
 |---|---|---|
 | Between | device 1 and its paired device 2 | device 1 and the field station |
-| Transport | ESP-NOW, MAC to MAC, encrypted | ESP-NOW on the bench, LoRa in the field |
+| Transport | ESP-NOW, MAC to MAC, paired and link-layer acked, **not encrypted, not authenticated** | ESP-NOW on the bench, LoRa in the field |
 | Distance | metres, one hop, never relayed | up to kilometres, relay allowed |
 | What matters | **latency**, in milliseconds | **delivery**, over minutes or hours |
 | Retry | immediately, a few times, then fault | backoff; indefinitely for a capture is a **requirement**, not built — see Reliability |
+
+**Correction, 2026-09-27: the trigger link has never been encrypted.** That Transport cell read
+"ESP-NOW, MAC to MAC, encrypted" until today, while this same file's trigger-link section has said the
+opposite since 2026-09-26 — `components/trigger_link/trigger_link.c` sets `info.encrypt = false`, and
+no key is set anywhere in the firmware. Frames are *paired* by MAC and link-layer acknowledged, which
+is all the cell may claim: a MAC is not a credential and a source MAC is trivially forged. Retracting
+a claim in prose and leaving it standing in the same file's summary table is worse than never
+retracting it. A table cell is the form of a claim a reader quotes, it is the form that survives a
+skim, and a security guarantee is the one kind of claim a reader cannot catch by observation — the
+firmware looks identical either way. `design.md` records what the four-place version of this one would
+have been used for: telling the client the actuator command is protected when it is not.
 
 **The live trap is one board, as of 2026-09-27.** `[env:trap]` builds `-DREADER_LOCAL_SERVO
 -DSTATION_LINK_GATEWAY`: the RFID reader and the servo are on the same ESP32, the servo on its own
