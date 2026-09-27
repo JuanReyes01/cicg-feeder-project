@@ -111,13 +111,34 @@ saying so, not because the station remembers what it once commanded.
 
 | Type | Name | Payload, in order, with widths |
 |------|------|--------------------------------|
-| `0x81` | `ARM` | `expires_epoch` (4, 0 = until disarmed) |
+| `0x81` | `ARM` | `expires_epoch` (4, 0 = no deadline on the order) |
 | `0x82` | `DISARM` | — |
 | `0x83` | `SET_TARGETS` | `targets_version` (2), `seq` (2), `seq_total` (2), `count` (1), `tag[7] × count` |
 | `0x84` | `GET_STATE` | —, answered with `HEARTBEAT` |
 | `0x85` | `TIME_SYNC` | `epoch` (4) |
 | `0x86` | `GET_BACKLOG` | `after_msg_id` (2), `max_events` (2) — "send me what I have not acknowledged" |
 | `0x7F` | `ACK` | `acked_msg_id` (2), `status` (1) |
+
+**`ARM.expires_epoch` is a deadline on the *order*, not on the armed state.** It answers one question,
+at the moment the frame arrives: is this command too old to obey? A node whose clock it cannot judge
+obeys and says so, rather than deciding blind — `local_trap_arm_expiry_verdict()` in
+`components/local_trap`, and `apps/reader/main.c`'s dispatch is the one place that calls it. Nothing
+re-reads the field afterwards, and nothing should.
+
+**A scheduled auto-disarm was considered and deliberately rejected, 2026-09-27.** The earlier wording
+here (`0 = until disarmed`) invited reading this field as "stay armed until T, then release", which is
+worse than useless for the animals this project exists to handle:
+
+- Disarm only acts on `ARMING` and `ARMED`. A trap that has already **fired** is in `FIRED`, holding an
+  animal, and a deadline never touches it. So the field would release exactly the case that harms
+  nothing, and do nothing in the case that harms something.
+- It would then supply false reassurance about that second case. "It disarms at 18:00" is a sentence
+  that stops someone driving out to look, while the animal caught at 17:00 is still waiting. That is
+  this file's own recurring failure shape — a fact that was true once, read as true now.
+- It is an affordance for unattended operation, and this trap's premise is the opposite: a person
+  places the cord by hand, so a person is nearby and collects quickly.
+
+The limit on how long an animal waits is a person, on purpose. Do not reimplement this as a timer.
 
 A 200-byte payload carries 27 tags, so a longer list is split with `seq`/`seq_total` and applied only
 once every part has arrived. Until then the node keeps running its previous list.
