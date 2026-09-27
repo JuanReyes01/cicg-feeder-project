@@ -84,7 +84,20 @@ four values the gateway role added to that same channel and that same `msg_type`
   node addresses and nothing breaks when a node's lease changes. COBS framing applies exactly as it
   does on the serial line — TCP is a byte stream with no delimiters either.
 - **Small.** A frame fits in 250 bytes, the ESP-NOW v1 limit and a sane LoRa payload.
-- **Events, not readings.** Raw readings never cross this protocol. Visits and captures do.
+- **Events, and — since 2026-09-26 — readings too.** This bullet read "**Events, not readings.** Raw
+  readings never cross this protocol. Visits and captures do." until 2026-09-27, while `READS` (0x06)
+  sat in the uplink catalogue below it, built, shipped and running on hardware. The principle was true
+  of the transport it was written against and of nothing else: it is a LoRa bandwidth argument
+  (`design.md` 2.3, reversed in 3.3 ruling 2), and on a USB cable at ~4 ms a frame the constraint that
+  justified collapsing reads into visits is gone. Two halves of it do survive, and they are the halves
+  worth keeping: the **card** is the raw record, written and `fsync`'d per read and never batched; and
+  nothing crossing this protocol is ever *interpreted* — a `READS` batch is unpacked back into
+  individual rows and nothing is collapsed into a visit anywhere in it (see "Batching is transport, not
+  interpretation"). What does not survive is the word "never". Left standing as an absolute, this line
+  is the file's own recurring failure shape aimed at its own catalogue — a fact that was true once,
+  read as true now — and the expensive version of it is an engineer who reads the principle, concludes
+  `READS` violates the contract, and proposes deleting the message the analysis application is now
+  built on.
 - **Every message is acknowledged.** The sender retries until it sees an ACK or gives up loudly. Read
   this as a requirement: today only `HELLO` meets it. The `CAPTURED` correction under Reliability
   records what is actually built, and whether this principle stands as written or narrows is a
