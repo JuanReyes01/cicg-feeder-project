@@ -55,12 +55,29 @@ counter starting over — either would let old data wipe a live node's cursor in
 it). `HELLO` itself is now exempt from the ordinary dedup check, unconditionally, so a retried
 `HELLO` is never mistaken for a duplicate of an earlier one and dropped before it can do its job.
 
-**This closes only the station's half.** Nothing here changes what a node actually sends: the fix
-does nothing until a node's firmware sends `HELLO` with an incrementing `boot_count` at start-up.
-`docs/protocol/messages.md` has always defined that field, and the firmware side of this is being
-built separately — whether it has landed is not something this change can confirm. Until a real
-node does that, a restarted node is still invisible exactly as described above; what changed today
-is that the station is now ready for it the moment it does.
+**Both halves landed, and the pair was measured end to end on the bench 2026-09-27.** The firmware
+now keeps a `boot_count` in NVS, increments it once per start-up, and announces it in `HELLO` with a
+1/2/4/8/30 s repeating backoff until the station acknowledges — a retry loop rather than a single
+post-boot uplink, because a single one can vanish into exactly the fault this entry describes.
+
+What the bench actually showed, on the whole chain (trap → ESP-NOW → gateway → USB → station),
+against a database that was never wiped between the two halves of the test:
+
+| | before the reboot | after |
+| --- | --- | --- |
+| `node_cursor.last_msg_id` | 286 | **1** |
+| `node_cursor.boot_count` | 4 | **5** |
+| rows in `event` | 8 | 32 |
+
+`msg_id` fell from 286 to 1 and every frame after it was stored. The two `HELLO` payloads recorded
+either side of the restart differ in exactly one byte — `…03 00 04 00` against `…03 00 05 00`, the
+`boot_count` — which is the byte that reset the dedup window. The trap stayed `reachable` and
+`trustworthy` throughout, with `last_seen` current to the second.
+
+That is the failure that cost roughly eight database wipes in one day, reproduced deliberately and
+survived. What remains open is narrower and is recorded separately below: the station still cannot
+*read* a node's target list (`GET_TARGETS`), so a fresh station shows an empty `targets` array for a
+node that is in fact hunting a tag.
 
 ### The servo holds the trap armed by stalling against its stop
 
@@ -328,6 +345,35 @@ Two consequences worth holding on to:
 This project leans on its tests harder than most — every slice here is verified by them and by
 mutation-testing them. A runner that can silently report green on yesterday's binary is the one
 tool failure that could invalidate all of it at once.
+
+### A transport mismatch is indistinguishable from a pairing failure
+
+There are two ways a trap reaches the station, and the station has to be told which one:
+
+- `[env:gateway]` is an **ESP-NOW ↔ USB-serial** bridge (`apps/gateway/main.c`'s own header states
+  this, and it silences `ESP_LOGx` on UART0 because the framed protocol rides that same wire). It
+  pairs with `feeder-station --transport serial --serial-device <the gateway's port>`.
+- `[env:reader_wifi]` / `[env:reader27_wifi]` set `STATION_LINK_WIFI`, and the node dials the station
+  itself. Those pair with `--transport network`, listening on TCP 8765.
+
+Run a gateway build against `--transport network` and every symptom points at the radio: `/health`
+reports `listening: true` with `nodes: []` and `unidentified_connections: 0`, the trap is absent from
+the page, and the gateway's console is unreadable binary — because it is framed protocol, not a log.
+On 2026-09-27 this cost most of an hour, spent reading `ensure_peer()` and `REDISCOVER_EVERY_MS` and
+reflashing both boards, and it produced a claim to the operator that ESP-NOW discovery was fragile.
+**It was not.** The reader had said `found gateway 08:D1:F9:27:97:18` on its first boot, every time.
+
+The check that settles it in one line, before touching the radio: `/health`'s `link.transport`. If it
+does not match the build that is flashed, nothing about the radio is in question yet. `frames_in`
+climbing on the right transport is the positive confirmation.
+
+Worth noting what this leaves open: `[env:trap]` — the single-board build, `READER_LOCAL_SERVO` — is
+gateway-only, so it still needs a USB cable to reach the station. There is no environment combining
+`READER_LOCAL_SERVO` with `STATION_LINK_WIFI`. The channel argument that justified the gateway
+(`trigger_link.h`'s header comment: an associated STA drags its ESP-NOW channel to the AP's and can
+strand the release board) does not apply to this build, because a local servo means there is no
+release board to strand. So the cable is currently a consequence of a missing build environment, not
+of a constraint.
 
 ### The reader's RX pin disagrees with the wiring document
 
