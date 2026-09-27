@@ -187,9 +187,15 @@ that the node could not judge the deadline and **obeyed anyway**. The command wa
 cancelling it would be a second lie stacked on the first.
 
 **`READS` (0x06), added 2026-09-26.** The node reports every tag it reads, not only the ones on the
-target list, and it does **not** aggregate them into visits — see `design.md` 3.2's amendment for why
-that ruling was reversed. A feeding animal produces dozens of reads in seconds, so one frame per read
-would spend a 9-byte header on 11 bytes of content; a batch spends it once on up to 17.
+target list, and it does **not** aggregate them into visits — see `design.md` 3.3 ruling 2's amendment
+for why that ruling was reversed. A feeding animal produces dozens of reads in seconds, so one frame
+per read would spend a 9-byte header on 11 bytes of content; a batch spends it once on up to 17.
+
+That pointer said "3.2's amendment" until 2026-09-27, and a wrong section number is not a typo when the
+section it names has an amendment of its own: `design.md` 3.2's amendment is about single-board
+ownership of the servo, so a reader who followed this sentence arrived at a confident, correct,
+unrelated answer and had no reason to suspect they were in the wrong place. Cite a ruling by its
+number, not only by its section.
 
 **Batching is transport, not interpretation.** Every read keeps its own tag and its own epoch: the
 batch is unpacked back into individual rows at the station and nothing is collapsed. Computing visits
