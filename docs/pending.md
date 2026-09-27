@@ -138,13 +138,21 @@ with a node that looks fine the whole time.
 
 ### There is no battery reading
 
-`HEARTBEAT.battery_mv` is reserved in the protocol, `wiring.md` picks GPIO34 through a divider, and
-no firmware measures anything. The page shows `0 mV`.
+**Deferred by decision 2026-09-27.** The reading is consciously postponed, not merely unfinished. It
+stays in this section anyway, because the cost of leaving it undone has not changed — nobody can tell
+when to drive out and swap the cell — and this file is ordered by that cost, not by what is scheduled.
+Recording the deferral is the point: without it, the next person planning a slice reads the top entry
+of the top section and spends a day wiring a divider that was deliberately postponed.
 
-**Fix, in order**: a divider on the **cell**, before the 3→5 V booster — after it you read a flat 5 V
-until the pack dies. Then, ideally, an I²C fuel gauge: a LiPo's voltage is nearly flat from 80 % to
-20 % of charge, so a voltage reading is a poor gauge for a box nobody can check. Verify whether the
-Adalogger already carries one before buying anything.
+`HEARTBEAT.battery_mv` is reserved in the protocol, `wiring.md` picks GPIO34 through a divider, and
+no firmware measures anything. The page shows `0 mV`. That zero is the interim contract, and it is an
+honest one: `apps/reader/main.c` writes the constant and `station_proto.h` documents it as the node
+reporting that it cannot measure its own cell. Nothing in between dresses it up as a measurement.
+
+**When it is picked up, in order**: a divider on the **cell**, before the 3→5 V booster — after it you
+read a flat 5 V until the pack dies. Then, ideally, an I²C fuel gauge: a LiPo's voltage is nearly flat
+from 80 % to 20 % of charge, so a voltage reading is a poor gauge for a box nobody can check. Verify
+whether the Adalogger already carries one before buying anything.
 
 ---
 
