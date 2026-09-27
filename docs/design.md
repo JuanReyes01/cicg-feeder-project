@@ -640,6 +640,8 @@ flowchart LR
     P4 --> P5["P5<br/>Range and scale"]
     P5 --> P6["P6<br/>Power and solar"]
     P2 -.->|"gates"| DEPLOY(["A Feather may be<br/>retired from a feeder"])
+    P4 --> P7["P7<br/>Board and enclosure"]
+    P7 -.->|"gates"| OUTSIDE(["A trap may go<br/>outside, in a box"])
 ```
 
 | Phase | Goal | Done when | Covers |
@@ -651,6 +653,7 @@ flowchart LR
 | P4 | Field station | A Raspberry Pi station with a local UI — arm and disarm, edit targets, see alerts and armed state, poll for backlog — reached by the traps through a USB-attached gateway ESP32 (`[env:gateway]`), flashed on the same `TRIGGER_LINK_CHANNEL` as every other board. The Pi is not the gateway: it cannot speak ESP-NOW | R3, R4, R5 |
 | P5 | Range and scale | The site is surveyed, the transport is chosen on that evidence, ten feeders in the field | R1, R6 |
 | P6 | Power | Budget measured, solar, charging, configurable sleep policy | R7 |
+| P7 | Board and enclosure | The jumpered prototype becomes soldered or crimped connections with strain relief on a board that stops being rewired, in a box that can sit in the weather. Numbered last, ordered earlier: P0-P6 are cited by name in other documents, so inserting a phase would break those citations, but this one has to finish before P5 puts ten feeders in the field | — |
 
 P1 comes before logging on purpose: it is the riskiest unknown in the whole design, because it puts
 a radio hop where a wire used to be. Prove it early, with a tag in one hand and a stopwatch on the
@@ -670,6 +673,18 @@ park. Releases never need LoRa: they only ever talk to the reader beside them.
 
 **P2 gates deployment, not development.** Radio work can proceed on the bench in parallel, but no
 Feather comes out of a feeder until this firmware writes files the pipeline accepts.
+
+**The jumpers are a chosen stage, and until 2026-09-27 this roadmap had no exit from them at all.**
+There was no board or enclosure phase in P0-P6, while three other documents described the current
+wiring as a deficiency to fix — which is how somebody ends up soldering a rig that is still being
+rewired most weeks — the reader's RX pin has already moved once and the servo landed on a board that
+had no servo before, both of which would have been desoldering jobs. It stays reversible on purpose
+and gets committed to copper when it stops moving; that is what P7 is, and it turns pending.md's
+soldering requirement into a condition on a phase instead of a bench item somebody could start today.
+What the stage genuinely costs is worth carrying as a standing diagnostic rule, not as a wiring
+complaint: **a loose jumper disguises itself as a software bug.** It cost three false diagnoses in
+one day — three hunts through firmware for a fault that was a connector — so on this prototype,
+reseat before you read code.
 
 ### 4.1 How P2 gets validated cheaply
 
