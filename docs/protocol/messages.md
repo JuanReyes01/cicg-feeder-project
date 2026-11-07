@@ -329,8 +329,16 @@ worse than useless for the animals this project exists to handle:
 
 The limit on how long an animal waits is a person, on purpose. Do not reimplement this as a timer.
 
-A 200-byte payload carries 27 tags, so a longer list is split with `seq`/`seq_total` and applied only
+A frame carries 26 tags, so a longer list is split with `seq`/`seq_total` and applied only
 once every part has arrived. Until then the node keeps running its previous list.
+
+**Corrected 2026-11-07: 26 tags per frame, not 27.** Through the gateway, a `SET_TARGETS` or
+`TARGETS` frame travels whole, its own 9-byte header included, as the payload of one ESP-NOW link
+frame, and that payload is also at most 200 bytes. So the station frame must be 200 bytes in
+total: (200 − 9 − 7) / 7 = 26. With 27, the first part of any list longer than 26 was a 205-byte
+frame the gateway's `link_frame_encode()` refused, dropped without a word, so those lists never
+arrived. The station's limit per trap is therefore 3 × 26 = 78, and the node's buffer 5 × 26 = 130.
+The numbers 27, 81 and 135 below are the earlier arithmetic.
 
 **A node's reassembly buffer is finite, and a list past it is refused whole.** This firmware holds
 five parts, 135 tags (`TARGET_LIST_MAX_PARTS` × `TARGET_LIST_FRAME_MAX_TAGS`,
