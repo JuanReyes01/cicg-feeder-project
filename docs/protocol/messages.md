@@ -258,7 +258,16 @@ saying so, not because the station remembers what it once commanded.
 | `0x85` | `TIME_SYNC` | `epoch` (4) |
 | `0x86` | `GET_BACKLOG` | `after_msg_id` (2), `max_events` (2) — "send me what I have not acknowledged" |
 | `0x87` | `GET_TARGETS` | —, answered with `TARGETS` |
+| `0x88` | `RESOLVE_CAPTURE` | —, no answer (added 2026-11-07, see below) |
 | `0x7F` | `ACK` | `acked_msg_id` (2), `status` (1) |
+
+**`0x88` `RESOLVE_CAPTURE`, added 2026-11-07.** After a release, the trap refuses to fire again on
+the same tag, so a bird held in the net next to the antenna does not cycle the servo. That refusal now
+ends when the operator answers the capture in the app ("Capturado" or "Sin colibrí"): the station sends
+`RESOLVE_CAPTURE` to that trap, twice, and the trap forgets the tag it last fired on. Nothing answers
+it and a repeat only clears the same memory again. If nobody answers, the refusal still ends after
+`LOCAL_TRAP_SAME_TAG_HOLDOFF_MS` (10 min), so an unattended trap can catch a bird that got away. A
+node built before this date drops 0x88 silently, like any other type it does not know.
 
 **`GET_STATE` (0x84) and `GET_BACKLOG` (0x86) have no node implementation, as of 2026-09-27.** Both
 rows stay exactly as they are — the allocations are real and the station's encoders depend on those
