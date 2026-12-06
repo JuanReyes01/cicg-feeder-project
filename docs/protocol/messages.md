@@ -139,6 +139,8 @@ implementation that picks its own width produces frames the other side silently 
 | `0x05` | `FAULT` | `code` (1), `detail` (the remainder of the payload) — `code` is a reserved registry, numbered below |
 | `0x06` | `READS` | `count` (1), `clock_trusted` (1), then `count` × [`tag[7]`, `epoch` (4)] — a batch of individual reads, each keeping its own tag and time |
 | `0x07` | `TARGETS` | `targets_version` (2), `seq` (2), `seq_total` (2), `count` (1), `tag[7] × count` — answered to a `GET_TARGETS`; mirrors `SET_TARGETS`'s own payload exactly (see below) |
+| `0x08` | `CALIBRATION` | `answers_msg_id` (2), `action` (1), `result` (1), `calibrating` (1), `angle` (1), `released` (1), `armed` (1) — answers `CALIBRATE`, and is sent unsolicited after each `HELLO` (added 2026-12-05, see below) |
+| `0x09` | `LINK_REPORT` | `reason` (1), `via_relay` (1), `parent` (2), `parent_rssi` (1), `child_count` (1), then `child_count` × [`node_id` (2), `rssi` (1), `frames` (2)] — how the trap reaches the gateway and whom it relays for (added 2026-12-05, see below) |
 | `0x7F` | `ACK` | `acked_msg_id` (2), `status` (1) |
 
 `state`: 0 idle, 1 armed, 2 fired, 3 fault. `clock_source`: 0 unset, 1 RTC.
@@ -259,6 +261,7 @@ saying so, not because the station remembers what it once commanded.
 | `0x86` | `GET_BACKLOG` | `after_msg_id` (2), `max_events` (2) — "send me what I have not acknowledged" |
 | `0x87` | `GET_TARGETS` | —, answered with `TARGETS` |
 | `0x88` | `RESOLVE_CAPTURE` | —, no answer (added 2026-11-07, see below) |
+| `0x89` | `CALIBRATE` | `action` (1), `angle` (1), `released` (1), `armed` (1) — answered with `CALIBRATION` (added 2026-12-05, see below) |
 | `0x7F` | `ACK` | `acked_msg_id` (2), `status` (1) |
 
 **`0x88` `RESOLVE_CAPTURE`, added 2026-11-07.** After a release, the trap refuses to fire again on
@@ -268,6 +271,55 @@ ends when the operator answers the capture in the app ("Capturado" or "Sin colib
 it and a repeat only clears the same memory again. If nobody answers, the refusal still ends after
 `LOCAL_TRAP_SAME_TAG_HOLDOFF_MS` (10 min), so an unattended trap can catch a bird that got away. A
 node built before this date drops 0x88 silently, like any other type it does not know.
+
+**`0x89` `CALIBRATE` and its answer `0x08` `CALIBRATION`, added 2026-12-05.** The latch is calibrated
+from the station: the operator moves the servo a few degrees at a time, marks the released and the
+armed angle, and saves them on the trap. `[env:calibrate]` over USB stays as the fallback and writes
+the same NVS keys.
+
+- `action`: 0 `REPORT` (only answer), 1 `START` (enter calibration), 2 `MOVE` (drive the servo to
+  `angle`, entering calibration if needed), 3 `SAVE` (store `released`/`armed`), 4 `END` (leave
+  calibration). Unused bytes are 0.
+- In calibration the trap releases, never arms and never fires; `ARM` is refused with `FAULT` 5. The
+  servo is driven for `LOCAL_TRAP_SETTLE_MS` after each `MOVE` and then left unpowered, as in the
+  trap. With no `CALIBRATE` for 10 minutes the trap leaves calibration on its own and says so with an
+  unsolicited `CALIBRATION`.
+- `MOVE` carries an absolute angle, so the station can resend any `CALIBRATE` until it sees the
+  answer: a repeat never moves the servo further, and `SAVE` of the same angles writes the same values.
+- `SAVE` is refused (`result` 2) when the two angles are closer than
+  `TRAP_CYCLE_GEOMETRY_MIN_TRAVEL_DEG` (5), as `[env:calibrate]` refuses it. A saved calibration clears
+  the persisted trap state and the maintenance flag, as `trap_calibration_save()` always did.
+- `END` leaves the trap released at its saved `released` angle; a calibrated trap then arms on its
+  own a few seconds later, the same always-armed rule as at boot.
+- `CALIBRATION`: `answers_msg_id` is the `msg_id` of the `CALIBRATE` it answers (0, with `action`
+  `0xFF`, when unsolicited). `result`: 0 OK, 1 angle outside 0-180, 2 angles too close, 3 NVS write
+  failed, 4 unknown action. `angle` is the last angle commanded in calibration and
+  `released`/`armed` the angles saved on the trap; `0xFF` means none.
+- The station keeps every `CALIBRATION` in its event log, so it remembers each trap's angles and
+  offers them again the next time that trap is calibrated. A node built before this date drops 0x89
+  silently and never sends 0x08: the station then shows the USB instructions instead.
+
+**`0x09` `LINK_REPORT` and one-hop relaying, added 2026-12-05.** Open question 5 answered for the
+ESP-NOW bench: yes, one hop. A trap that cannot reach the gateway sends through a trap that can.
+
+- Discovery stays `GATEWAY_HELLO` (broadcast). The gateway answers `GATEWAY_PRESENT`; a trap that
+  reaches the gateway itself answers the new trigger-link type `RELAY_PRESENT` (0xAA, empty). The
+  asker takes the gateway whenever it answers and an offer (the strongest by RSSI) only when it does
+  not within 1.5 s. Through a relay it keeps probing for the gateway every 20 s and goes back to it
+  as soon as it answers.
+- The relay passes `STATION_UPLINK` on to the gateway with the originating trap's `node_id` in the
+  link header, so the gateway learns that trap through the relay's MAC and its downlinks go there; the
+  relay passes those on. `hops` (low nibble) goes up by one in the link header and in the inner
+  station frame. A trap that goes through a relay never relays: never more than one hop.
+- A lost link is noticed from ESP-NOW's own acknowledgements (3 unicasts in a row) or 35 s without
+  an answer to the 10 s keepalive; the trap then looks again, gateway or relay. A trap that reboots
+  sends its `HELLO` as soon as it finds a way, and retries it every 5 s (was 30 s), so the station
+  does not drop its frames as replays for long.
+- `LINK_REPORT` goes every 30 s and at once on any change (`reason` 1): `via_relay`, `parent` (the
+  relay's `node_id`, 0 for the gateway), `parent_rssi` (dBm, signed byte, 0 unknown), and each trap
+  this one relays for with its RSSI and the frames relayed since the last report. The station shows
+  per trap "Directa" or "Por relay: Trampa X" and logs every change.
+- The gateway firmware does not change. Build a trap with `-DTRAP_NO_RELAY` to stop it relaying.
 
 **`GET_STATE` (0x84) and `GET_BACKLOG` (0x86) have no node implementation, as of 2026-09-27.** Both
 rows stay exactly as they are — the allocations are real and the station's encoders depend on those
