@@ -29,49 +29,30 @@ rotation and decodes `TARGETS` when it arrives, and the node now answers too —
 
 ## Two links, one frame format
 
-There are two radio links in this system, and they are not the same thing:
+Every trap is one ESP32 that reads the antenna, drives its own latch servo and talks to the station
+(`[env:trap_pcb]`). There is one radio, ESP-NOW on one pinned channel (`TRIGGER_LINK_CHANNEL`), and
+two layers on it:
 
-| | Trigger link | Station link |
+| | Gateway link | Station link |
 |---|---|---|
-| Between | device 1 and its paired device 2 | device 1 and the field station |
-| Transport | ESP-NOW, MAC to MAC, paired and link-layer acked, **not encrypted, not authenticated** | ESP-NOW on the bench, LoRa in the field |
-| Distance | metres, one hop, never relayed | up to kilometres, relay allowed |
-| What matters | **latency**, in milliseconds | **delivery**, over minutes or hours |
-| Retry | immediately, a few times, then fault | backoff; indefinitely for a capture is a **requirement**, not built — see Reliability |
+| Between | a trap and the gateway ESP32 at the station, directly or through one relay trap | a trap and the field station |
+| Frames | `0xA6`–`0xAA`, at the end of this document | `0x01`–`0x09` up, `0x81`–`0x8B` down, `0x7F` `ACK` both ways: the rest of this document |
+| Carries | discovery, relay offers, and station frames as opaque payloads | heartbeats, reads, captures, faults; arm, lists, time, capture mode |
+| Transport | ESP-NOW, MAC to MAC, link-layer acked, **not encrypted, not authenticated** | inside the gateway link over the air; COBS over USB serial between the gateway and the station |
 
-**Correction, 2026-09-27: the trigger link has never been encrypted.** That Transport cell read
-"ESP-NOW, MAC to MAC, encrypted" until today, while this same file's trigger-link section has said the
-opposite since 2026-09-26 — `components/trigger_link/trigger_link.c` sets `info.encrypt = false`, and
-no key is set anywhere in the firmware. Frames are *paired* by MAC and link-layer acknowledged, which
-is all the cell may claim: a MAC is not a credential and a source MAC is trivially forged. Retracting
-a claim in prose and leaving it standing in the same file's summary table is worse than never
-retracting it. A table cell is the form of a claim a reader quotes, it is the form that survives a
-skim, and a security guarantee is the one kind of claim a reader cannot catch by observation — the
-firmware looks identical either way. `design.md` records what the four-place version of this one would
-have been used for: telling the client the actuator command is protected when it is not.
+The gateway parses none of the station frames it carries, in either direction (the envelope rule,
+below), so the station sees exactly the frames this document defines.
 
-**The live trap is one board, as of 2026-09-27.** `[env:trap]` builds `-DREADER_LOCAL_SERVO
--DSTATION_LINK_GATEWAY`: the RFID reader and the servo are on the same ESP32, the servo on its own
-GPIO26, and there is no paired device 2 — so no trigger-link traffic to a release exists in that
-build. The same ESP-NOW radio and the same `TRIGGER_LINK_CHANNEL` instead carry the station link to a
-gateway ESP32 (`LINK_MSG_STATION_UPLINK` / `LINK_MSG_STATION_DOWNLINK`), which bridges to the station
-over USB serial without parsing a frame. There are still **two** links, and the station link's row
-above is still right about its endpoints: the gateway is that link's "ESP-NOW on the bench"
-transport, not an endpoint of it. The two-device split still compiles (`[env:release]`,
-`[env:reader_gateway]`) and most of this document still describes it — it is a documented
-alternative, not the live configuration.
+**Neither link is encrypted or authenticated.** `components/trigger_link/trigger_link.c` sets
+`info.encrypt = false`, and no key is set anywhere in the firmware. Frames are link-layer acknowledged
+and nothing more: a MAC is not a credential and a source MAC is trivially forged. Open questions 1
+and 6 record the decision and what it does not cover. (This table claimed "encrypted" until
+2026-09-27; a security guarantee is the one kind of claim a reader cannot catch by observation.)
 
-The table above went on presenting the two-board split as *the* architecture after the boards were
-rewired, while the only record of the change sat struck through at the bottom of this file in open
-question 3. What that costs: someone debugging an armed trap in the live build waits for a
-release-unreachable `Fault` this build can never raise, or goes looking for a second board and a
-`PING`/`RELEASE_STATE` exchange that is not compiled into it.
-
-They share this document's frame format so one parser serves both, but they are separate code paths
-with separate budgets. Merging them is a mistake that gets expensive later.
-
-The trigger link's catalogue is small, and lives in its own section at the end — together with the
-four values the gateway role added to that same channel and that same `msg_type` space.
+Until December 2026 there was also a **trigger link**: one hop between a reader and a separate
+release board with the servo (`FIRE`, `FIRED`, `RELEASE_STATE`, ...). The release board left the
+field on 2026-09-27 and the firmware in December 2026; its message values are retired, not reused
+(see the end of this document).
 
 ## Scope and principles
 
@@ -132,10 +113,10 @@ implementation that picks its own width produces frames the other side silently 
 
 | Type | Name | Payload, in order, with widths |
 |------|------|--------------------------------|
-| `0x01` | `HELLO` | `fw_version[3]`, `app` (1, 0 reader / 1 trap), `targets_version` (2), `boot_count` (2) |
-| `0x02` | `HEARTBEAT` | `state` (1), `battery_mv` (2, 0 = no reading), `clock_epoch` (4), `clock_source` (1), `targets_version` (2), `reads_today` (2), `last_read_epoch` (4) |
+| `0x01` | `HELLO` | `fw_version[3]`, `app` (1, always 1 trap; 0 was a reader paired with a release board, retired), `targets_version` (2), `boot_count` (2) |
+| `0x02` | `HEARTBEAT` | `state` (1), `battery_mv` (2, 0 = no reading), `clock_epoch` (4), `clock_source` (1), `targets_version` (2), `reads_today` (2), `last_read_epoch` (4), `flags` (1), `pause_at_utc_min` (2) — the last two added 2026-12-07, see `SET_CAPTURE` below |
 | `0x03` | `VISIT` | `tag[7]`, `start_epoch` (4), `duration_s` (2), `read_count` (2) |
-| `0x04` | `CAPTURED` | `tag[7]`, `epoch` (4), `state_after` (1) |
+| `0x04` | `CAPTURED` | `tag[7]`, `epoch` (4), `state_after` (1), `cause` (1) — `cause` added 2026-12-07: 0 the target list, 1 the operator's `CLOSE_NOW` |
 | `0x05` | `FAULT` | `code` (1), `detail` (the remainder of the payload) — `code` is a reserved registry, numbered below |
 | `0x06` | `READS` | `count` (1), `clock_trusted` (1), then `count` × [`tag[7]`, `epoch` (4)] — a batch of individual reads, each keeping its own tag and time |
 | `0x07` | `TARGETS` | `targets_version` (2), `seq` (2), `seq_total` (2), `count` (1), `tag[7] × count` — answered to a `GET_TARGETS`; mirrors `SET_TARGETS`'s own payload exactly (see below) |
@@ -169,15 +150,17 @@ and the next reader tidies it.
 | Code | Name | Emitted by |
 |------|------|------------|
 | 0 | `READER_SILENT` | reserved — defined, no firmware path sends it |
-| 1 | `SERVO_STALLED` | live in `[env:trap]` |
-| 2 | `SD_FAILURE` | live in `[env:trap]` |
+| 1 | `SERVO_STALLED` | live |
+| 2 | `SD_FAILURE` | live |
 | 3 | `CLOCK_UNSET` | reserved — defined, no firmware path sends it |
-| 4 | `RELEASE_UNREACHABLE` | the two-board alternative only; never reported under `READER_LOCAL_SERVO`, as a host-tested invariant |
-| 5 | `ARM_REQUIRES_PRESENCE` | the two-board alternative only. The live single-board trap **obeys** `ARM` — open question 3 |
-| 6 | `TARGET_LIST_TOO_LARGE` | live in `[env:trap]` |
-| 7 | `TRIGGER_LINK_CHANNEL_MISMATCH` | reserved — the number is held and not to be reused; not a live condition in `[env:trap]` |
+| 4 | `RELEASE_UNREACHABLE` | reserved — retired with the release board (December 2026); no firmware path emits it |
+| 5 | `ARM_REQUIRES_PRESENCE` | live as "ARM refused", with the reason in `detail`: in calibration, uncalibrated (2026-12-05). The trap otherwise **obeys** `ARM` — open question 3. The name is from the retired two-board trap, which refused every remote `ARM` |
+| 6 | `TARGET_LIST_TOO_LARGE` | live |
+| 7 | `TRIGGER_LINK_CHANNEL_MISMATCH` | reserved — the number is held and not to be reused; not a live condition |
 | 8 | `ARM_EXPIRED` | reserved — retired 2026-09-27 by the position-command correction below; no firmware path emits it |
 | 9 | `ARM_EXPIRY_UNVERIFIABLE` | reserved — retired 2026-09-27 by the position-command correction below; no firmware path emits it |
+| 10 | `ARM_INTERRUPTED` | live: the board reset while sweeping to armed, and stays released |
+| 11 | `CLOSE_NOT_ARMED` | live (2026-12-07): a `CLOSE_NOW` arrived while the trap was not armed; nothing moved, `detail` says why |
 
 Codes 0–3 are the four conditions the `FAULT` row listed in prose before anything was numbered —
 reader silent, servo stalled, SD failure, clock unset — in that order. That is the provenance, and it
@@ -262,6 +245,8 @@ saying so, not because the station remembers what it once commanded.
 | `0x87` | `GET_TARGETS` | —, answered with `TARGETS` |
 | `0x88` | `RESOLVE_CAPTURE` | —, no answer (added 2026-11-07, see below) |
 | `0x89` | `CALIBRATE` | `action` (1), `angle` (1), `released` (1), `armed` (1) — answered with `CALIBRATION` (added 2026-12-05, see below) |
+| `0x8A` | `SET_CAPTURE` | `capture` (1: 0 pause, 1 capture, `0xFF` keep), `pause_at_utc_min` (2, `0xFFFF` none) — answered by the next `HEARTBEAT` (added 2026-12-07, see below) |
+| `0x8B` | `CLOSE_NOW` | `close_id` (2, never 0) — answered with `CAPTURED` cause 1, or `FAULT` 11 (added 2026-12-07, see below) |
 | `0x7F` | `ACK` | `acked_msg_id` (2), `status` (1) |
 
 **`0x88` `RESOLVE_CAPTURE`, added 2026-11-07.** After a release, the trap refuses to fire again on
@@ -271,6 +256,53 @@ ends when the operator answers the capture in the app ("Capturado" or "Sin colib
 it and a repeat only clears the same memory again. If nobody answers, the refusal still ends after
 `LOCAL_TRAP_SAME_TAG_HOLDOFF_MS` (10 min), so an unattended trap can catch a bird that got away. A
 node built before this date drops 0x88 silently, like any other type it does not know.
+
+**`0x8A` `SET_CAPTURE`, added 2026-12-07.** Pausing a trap used to mean `DISARM`, which released the
+latch: the trap sat open and had to be armed again the next morning. A paused trap now stays **armed,
+servo still**, and simply does not fire on its list. It keeps reading and reporting every tag, and it
+can still be closed by hand (`CLOSE_NOW`). `DISARM` is left for maintenance only.
+
+- `capture`: 0 pause, 1 capture, `0xFF` leave as it is (change only the schedule). `pause_at_utc_min`:
+  the UTC minute of the day at which the trap pauses itself, 0-1439, or `0xFFFF` for never. Any other
+  value is refused and changes nothing.
+- The automatic pause runs **on the trap**, so it holds with the station off: at the first moment its
+  trusted clock is at or past `pause_at_utc_min` in a UTC day it has not acted on yet, a capturing trap
+  pauses. Resuming is always the operator's. A trap that was off at that time pauses as soon as it is
+  back with a trusted clock; without a trusted clock nothing happens.
+- An operator's `capture` (0 or 1), or a new `pause_at_utc_min`, received at or after that day's pause
+  time counts as that day's decision: a resume at 18:00 is not undone by the 17:00 schedule, nor by a
+  reboot. A bare resend (`0xFF` and the same time) decides nothing.
+- A trap with nothing stored — new, or flashed with this firmware for the first time — **starts paused**
+  with no schedule. The mode and the schedule are kept in NVS.
+- Nothing answers `SET_CAPTURE` but the `HEARTBEAT`, which the trap sends at once: `flags` bit 0 is
+  "capturing", `pause_at_utc_min` the schedule it holds.
+- `flags` bits 1-3 say what the trap is doing that `state` cannot: bit 1 arming (sweeping to armed, or
+  about to start on its own after boot or a calibration), bit 2 in calibration, bit 3 released for
+  maintenance (stays released until an `ARM`). Before them, a trap arming itself after a calibration
+  reported `idle` for up to ~12 s and the station offered "Armar" for a trap that was already armed.
+- Since the same date the trap sends a `HEARTBEAT` as soon as `state` or `flags` change (at most one
+  every 200 ms), not only every 5 s. A single-board trap reports `idle` when it is released even after a
+  `fired` (before, a trap that fired and was then calibrated or released for maintenance kept reporting
+  `fired` until it armed again); a re-arm after a capture still reports `fired` through the sweep, with
+  bit 1 set.
+- `FAULT` 5 (`ARM_REQUIRES_PRESENCE`, e.g. "sin calibrar", "en calibracion") is a refusal: the station
+  cancels the `ARM` and shows the reason, but no longer shows the trap as faulted. The station reads the mode from there, never
+  from what it last sent. A trap built before this date sends a 16-byte `HEARTBEAT` and drops 0x8A; the
+  station accepts both lengths and shows such a trap as not supporting pause.
+
+**`0x8B` `CLOSE_NOW`, added 2026-12-07.** The operator closes the trap from the app, paused or not.
+
+- The trap releases once per `close_id` and answers with `CAPTURED`, `cause` 1, carrying the tag read in
+  the last 10 s (the bird at the antenna), or seven zero bytes if none. That tag is held off like a list
+  fire until the capture is answered in the app.
+- A resend of the last `close_id` only repeats that `CAPTURED`, never the release: the trap re-arms on
+  its own after a release, so a lost answer must not cost a second close. The last close is kept in NVS
+  for the same reason across a reboot.
+- When the trap is not `ARMED` (released, still arming, in calibration, uncalibrated, in maintenance)
+  nothing moves and it answers `FAULT` 11 `CLOSE_NOT_ARMED`, with the reason in `detail`. The station
+  treats 11 as a refusal and stops resending.
+- `CAPTURED.cause` was appended the same day; the station still accepts a 12-byte `CAPTURED` from an older
+  trap, whose only cause is the list.
 
 **`0x89` `CALIBRATE` and its answer `0x08` `CALIBRATION`, added 2026-12-05.** The latch is calibrated
 from the station: the operator moves the servo a few degrees at a time, marks the released and the
@@ -391,6 +423,29 @@ total: (200 − 9 − 7) / 7 = 26. With 27, the first part of any list longer th
 frame the gateway's `link_frame_encode()` refused, dropped without a word, so those lists never
 arrived. The station's limit per trap is therefore 3 × 26 = 78, and the node's buffer 5 × 26 = 130.
 The numbers 27, 81 and 135 below are the earlier arithmetic.
+
+**Corrected 2026-12-07: 32 parts, 832 tags, on both sides — the paragraphs below describe what this
+replaced.** The CICG needs lists of interest in the hundreds. The node now holds 32 parts
+(`TARGET_LIST_MAX_PARTS`, one bit of a 32-bit `received_mask` each) = 832 tags, kept in its own NVS
+partition (`nvs_tgt`, `partitions.csv`) because a 5.8 KB blob does not fit the default one reliably.
+The station's limit is the same number by definition: `domain/payloads.py::NODE_MAX_TARGET_PARTS = 32`,
+and `app.py` refuses a longer list at the edit. The coupling below — station parts bounded by the
+pacer's `DEFAULT_CAPACITY` — is gone: the station no longer charges a split list's N tokens at once.
+It sends a list a part at a time, one token per frame, at most `SET_TARGETS_PARTS_PER_PASS` (2) parts per
+scheduler tick across all traps, resuming where it stopped; the node already keeps every part it has
+received until the set is complete, across any number of sends, so nothing in this message changes.
+A full list takes about 16 s to go out. Two consequences worth knowing:
+
+- The gateway used to drain its UART 64 bytes per 20 ms pass into a 256-byte ring, so a burst of three
+  full parts overran it and the third part's COBS frame was lost. It now drains everything each pass into
+  a 4 KB ring. The station's 2-parts-per-tick limit keeps the old gateway working too.
+- `TARGETS` answers are now sent one frame every 40 ms from the node's main loop (32 frames back to back
+  overrun ESP-NOW's transmit queue), and a `GET_TARGETS` that arrives while an answer for the same version
+  is still going out does not restart it.
+
+A trap still on firmware older than this holds 5 parts and answers a longer list with `FAULT`
+`TARGET_LIST_TOO_LARGE`, keeping its previous list. Flash every trap before giving any of them more than
+130 tags.
 
 **A node's reassembly buffer is finite, and a list past it is refused whole.** This firmware holds
 five parts, 135 tags (`TARGET_LIST_MAX_PARTS` × `TARGET_LIST_FRAME_MAX_TAGS`,
@@ -606,59 +661,22 @@ A `CAPTURED` message never waits for a turn.
   and keeps working, and a fired trap keeps re-reporting `state = fired` on every heartbeat until
   somebody hears it. It does not retry the `CAPTURED` frame itself — see the correction above.
 
-## The trigger link's channel: device 1 ↔ device 2, and device 1 ↔ device 3
+## The gateway link
 
-**The 0xA0–0xA5 catalogue below, and all four rules under it, describe the two-board build only.** In
-the live single-board `[env:trap]` there is no release peer to talk to, and the code that would talk
-to one is not compiled. The 0xA6–0xA9 gateway values at the end of this section share the same
-channel and the same `msg_type` space, and *are* live in that build.
-
-Same frame, different rules. One reader is paired with exactly one release, by MAC address. A release
-obeys nobody else.
-
-**Correction, 2026-09-26.** This paragraph previously said "with ESP-NOW encryption enabled". It was
-never true: `components/trigger_link/trigger_link.c` sets `info.encrypt = false`, and its own comment
-says pairing and encryption "come next in P1". The firmware was honest; this document described the
-intended field version in the present tense and so claimed a protection that does not exist. Open
-question 1 below now records the decision not to add it.
+Same frame, different rules: these never reach the station. The gateway answers only for itself,
+never on a trap's behalf, and a message type a board does not recognise is logged and ignored.
 
 | Type | Direction | Name | Payload |
 |------|-----------|------|---------|
-| `0xA0` | 1 → 2 | `FIRE` | `tag[7]`, `fire_id` — the tag is carried for the record, not for the decision |
-| `0xA1` | 2 → 1 | `FIRED` | `fire_id`, `ms_to_move` |
-| `0xA2` | 2 → 1 | `FIRE_FAILED` | `fire_id`, `reason` — servo stalled, pack too low |
-| `0xA3` | 1 → 2 | `PING` | — |
-| `0xA4` | 2 → 1 | `RELEASE_STATE` | `state`, `pack_mv`, `last_fire_id` |
-| `0xA5` | 1 → 2 | `DISARM` | — — stand the trap down: release the servo without recording a capture. Distinct from `FIRE` because the resulting state differs (idle, not fired), and a trap that reports "disarmed" while still wound would be a lie |
+| `0xA6` | trap → any | `GATEWAY_HELLO` | — — broadcast while no gateway (or relay) is known yet, and the keepalive once one is |
+| `0xA7` | gateway → trap | `GATEWAY_PRESENT` | — — existence is the whole message. Only a gateway ever sends it |
+| `0xA8` | trap → gateway | `STATION_UPLINK` | an entire, untouched station-protocol frame |
+| `0xA9` | gateway → trap | `STATION_DOWNLINK` | an entire, untouched station-protocol frame |
+| `0xAA` | trap → trap | `RELAY_PRESENT` | — — a trap that reaches the gateway directly offers to carry another; see `LINK_REPORT` (2026-12-05) |
 
-Rules:
-
-- **`FIRE` retries immediately**, a few times over a few tens of milliseconds, and then gives up and
-  raises a fault. There is no point retrying for a minute: the animal has moved.
-- **`fire_id` makes `FIRE` idempotent.** A repeated `FIRE` with an id the release has already
-  executed is acknowledged, not obeyed twice.
-- **The reader pings its release on a heartbeat.** A release that stops answering makes the trap
-  report `Fault` upstream: a trap that cannot fire must never be shown as armed. In the single-board
-  `[env:trap]` build there is no release to ping: `has_remote_release` is a compile-time `false` and
-  `maybe_ping_for_release()` is not compiled at all (`apps/reader/main.c`), so
-  `STATION_FAULT_RELEASE_UNREACHABLE` can never be raised there. Do not wait for it when debugging an
-  armed trap in that build.
-- **The release never decides anything.** It holds no tag list, no arm state and no clock. If it
-  receives a `FIRE`, its paired reader already decided.
-
-### The gateway link, device 1 ↔ device 3
-
-Added to this catalogue 2026-09-27. These four values were allocated in
-`components/link_frame/link_frame.h` and were live in `[env:trap]` before they were written down here
-— `link_frame.h`'s own comment had been asking for these rows "before a field build ships". They are
-how every frame reaches the station in the live configuration.
-
-| Type | Direction | Name | Payload |
-|------|-----------|------|---------|
-| `0xA6` | 1 → 3 | `GATEWAY_HELLO` | — — broadcast while no gateway MAC is known yet, the same shape `PING` uses for release discovery |
-| `0xA7` | 3 → 1 | `GATEWAY_PRESENT` | — — existence is the whole message. Only a gateway ever answers, and it answers for itself, never on a trap's behalf |
-| `0xA8` | 1 → 3 | `STATION_UPLINK` | an entire, untouched station-protocol frame |
-| `0xA9` | 3 → 1 | `STATION_DOWNLINK` | an entire, untouched station-protocol frame |
+A trap takes a gateway's `GATEWAY_PRESENT` over any relay offer, and an offer only when no gateway
+answered; never more than one hop. These values were allocated in `components/link_frame/link_frame.h`
+(2026-09-27, relay 2026-12-05).
 
 **The envelope rule.** The payload of `0xA8`/`0xA9` is a whole frame exactly as this document's Frame
 section defines it, `proto_ver` through `payload`, and the gateway parses none of it in either
@@ -667,10 +685,9 @@ pinned: the outer payload has to hold the worst-case inner frame. `apps/gateway/
 a `_Static_assert` against `STATION_READS_MAX_PAYLOAD_BYTES` rather than trusting prose here, which is
 the right way round.
 
-**0xA0–0xA5 and 0xA6–0xA9 share one ESP-NOW channel and one `msg_type` value space**, and the split
-into four distinct values — rather than reusing `PING` and `RELEASE_STATE` for the gateway handshake —
-is deliberate. A broadcast on this channel reaches a release too, and a trap that thinks the gateway
-will fire its net is the worst confusion this system can have. Do not reuse a value in 0xA0–0xA9.
+**Retired: `0xA0`–`0xA5`.** The trigger link between a reader and its release board — `FIRE`,
+`FIRED`, `FIRE_FAILED`, `PING`, `RELEASE_STATE`, `DISARM` — went with the release board (firmware
+December 2026). The values are not reused: do not allocate anything in `0xA0`–`0xAA` again.
 
 ## Open questions
 

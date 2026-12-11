@@ -137,11 +137,9 @@ Two separate measurements close this:
 What this does **not** prove, and is the part to keep: the latch is a property of *this* linkage,
 found by measurement, not a designed part with a tolerance. A rebuilt mechanism, a second arm, a
 different horn mounting — each has to be re-verified the same way, de-energised while armed and
-watched, before anyone relies on it. And the two-board builds still stall: `[env:release]` and
-`[env:release_selftest]` set no `TRAP_CYCLE_ANGLE_ARMED`, so they compile the header default `0`, and
-`apps/release/main.c` rewrites the angle every loop pass. They are not deployed — the live trap is
-one board, `[env:trap]` — and `platformio.ini` carries the warning at the environment itself, which
-is why the firmware comments pointing at "pending.md's first hardware item" stay true of them.
+watched, before anyone relies on it. (The two-board builds, `[env:release]` and
+`[env:release_selftest]`, compiled the header default `0` and stalled; they were removed in December
+2026 with the release board.)
 
 One correction worth making explicit, because the old wording is the kind an engineer costs a fix
 against: this entry said "on a 4×AA pack that is not a deployment, it is a countdown". **The 4×AA
@@ -177,6 +175,11 @@ reading the caller resolves, the same split `button_debounce.h` already uses to 
 of a host-tested component.
 
 ### A release board that reboots while armed frees the animal in silence
+
+**Closed for the trap, and the board it was written about is retired (December 2026).** The trap
+keeps its arm state in NVS and parks at the restored angle on boot, not at rest
+(`restore_trap_state_from_nvs()` in `apps/reader/main.c`, requirement R5); a reset in the middle of
+an arming sweep is reported as `FAULT` `ARM_INTERRUPTED`. The entry is kept as the record of why.
 
 `trap_cycle_init()` always yields IDLE at rest, "regardless of whatever was in memory before", and
 the caller then commands the servo there. So a release board that loses power while genuinely armed —
@@ -522,8 +525,8 @@ has its pending command cancelled after one refusal instead of retried forever.
 the opposite into it; that instruction is deleted, because following it would have overwritten a
 correct protocol answer with a false one. That is the `ARM.expires_epoch` shape exactly — a stale
 document an engineer then argues from — and it is why the removal above is marked superseded rather
-than simply rewritten: the two-board build still exists, still compiles, and still refuses `ARM` for
-the reason recorded here.
+than simply rewritten: the two-board build refused `ARM` for the reason recorded here until it was
+removed in December 2026.
 
 `Registry.command_arm`/`OPERATOR_ARM` are therefore the live path, not the compatibility shim this
 entry called them. The restored route writes an `OPERATOR_ARM` row itself and then calls `command_arm`,

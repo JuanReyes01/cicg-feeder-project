@@ -30,38 +30,22 @@ A trap fires on its own when a target animal is read, and a person finds out wit
 feeder.
 
 **A feeder holds one ESP32, and that board is the whole trap.** It carries the RFID module on UART,
-the Adalogger FeatherWing (microSD on SPI, PCF8523 RTC on I²C) and the servo on **GPIO26**. It reads
-tags, timestamps them, writes the SD record, holds the target list, decides, drives the servo itself
-and talks to the station. There is no second board to ask. It is built as `[env:trap]`
-(`-DAPP_READER -DREADER_LOCAL_SERVO -DSTATION_LINK_GATEWAY`), and it announces itself to the station
-as `STATION_APP_TRAP` rather than `STATION_APP_READER`, so the protocol distinguishes the two
-configurations instead of leaving the station to infer which one it is talking to.
+the Adalogger FeatherWing (microSD on SPI, PCF8523 RTC on I²C) and the servo (GPIO13 on the PCB). It
+reads tags, timestamps them, writes the SD record, holds the list of interest, decides, drives the
+servo itself and talks to the station. There is no second board to ask. It is built as
+`[env:trap_pcb]` (the "CICG Feeder Trap v0.1" PCB; `[env:trap]` is the same firmware on an ESP32
+DevKit, the bench prototype), and it announces itself to the station as `STATION_APP_TRAP`.
 
-Device 1 takes over everything the Feather did — reading the RFID module, timestamping, writing the
-SD card — and adds the target-tag list and the radios. The **Adalogger FeatherWing is reused as
-is**: it carries no microcontroller, only a microSD socket on SPI and a PCF8523 RTC on I²C, so it
-wires straight to the ESP32.
+It takes over everything the Feather did — reading the RFID module, timestamping, writing the SD card
+— and adds the list of interest and the radio. The **Adalogger FeatherWing is reused as is**: it
+carries no microcontroller, only a microSD socket on SPI and a PCF8523 RTC on I²C, so it wires
+straight to the ESP32.
 
-**Amended 2026-09-27 — the trap is one board.** Until the servo was physically rewired off the
-release board's PWM pin onto the reader's GPIO26, a feeder held two independent devices, each with
-its own power, its own electronics and its own firmware. That design was real, it still builds, and
-it is recorded below rather than deleted. Section 2.2 and most of section 3 are still written around
-that split, each place carrying its own dated amendment where the live board differs; section 4's
-roadmap is left as it was planned.
-
-**Alternative, still building, not deployed: the two-device split.** `[env:reader_gateway]` plus
-`[env:release]` still compile it and it still behaves as described, so it is a configuration and not
-history — but nothing is flashed that way today.
-
-| | Device 1 — reader | Device 2 — release |
-|---|---|---|
-| Sits | at the drinking port, antenna on its own cable | on the trap mechanism |
-| Has | ESP32, RFID module, Adalogger FeatherWing | ESP32, servo |
-| Does | reads tags, logs to SD, decides, talks to the station | moves the servo when told |
-| Radio | ESP-NOW to device 2, ESP-NOW to the station | ESP-NOW to device 1 only |
-
-Device 2 carries no reader, no card and no clock. It is an actuator with a radio. That is true of the
-alternative and false of the live trap, which carries all three and the servo besides.
+Until 2026-09-27 a feeder held two independent devices: a reader (device 1) and a release board with
+the servo (device 2), each with its own power, its own electronics and its own firmware. The servo was
+rewired onto the reader that day, and the release board's firmware was removed in December 2026 (see
+section 3.1, "Retired: the two-board trap"). Section 4's roadmap is left as it was planned, two
+boards included.
 
 What leaves the node:
 
@@ -151,28 +135,18 @@ included.
 |--------|--------|--------|
 | The trap, one board | ESP32, RFID reader, SD, RTC, servo | 1S LiPo: buck-boost to 3.3 V for the ESP32, boost to ~5 V for the reader and for the servo (measured 4.9-5.0 V at the servo's own supply cable, 2026-09-27). Whether that boost is shared between the two, or the servo has one of its own, is **not established** — see [wiring](hardware/wiring.md#power-on-the-live-single-board-trap-measured-2026-09-27) |
 
-**Alternative, still buildable, not the live configuration** (`[env:reader_gateway]` plus
-`[env:release]` or `[env:release_selftest]`): two devices, each powering itself, sharing no wire at
-all, not even a ground — everything between them travels by radio.
+When the trap was two boards (retired, section 3.1) each powered itself — the reader from a 1S LiPo,
+the release board's servo from a 4×AA pack — and they shared no wire at all, not even a ground.
 
-| Device | Powers | Supply |
-|--------|--------|--------|
-| 1, reader | ESP32, RFID reader, SD, RTC | 1S LiPo, buck-boost to 3.3 V + boost to 5 V for the reader |
-| 2, release | ESP32, servo | 4×AA pack: the servo directly, and a buck down to 3.3 V for the ESP32 |
-
-~~Device 2's buck can be the **LM2596 already on hand**~~ — retracted 2026-09-27 with the AA pack.
+~~The release board's buck can be the **LM2596 already on hand**~~ — retracted 2026-09-27 with the AA pack.
 It needs at least 4.5 V in and a 1S cell tops out at 4.2 V, so it cannot serve the live node at all:
 the same objection that rules out the board's own AMS1117. It stays on the shelf, recorded here so
 nobody sources one twice, and its 5 mA quiescent draw is why it would not have been the right part
 for an autonomy build either.
 
-The servo keeping its own pack is not a choice any more, it is the shape of the system: the release
-is a separate device, so a firing servo cannot sag anything the reader depends on.
-
-**Amended 2026-09-27 — true of the two-board configuration only, and the live trap inverts it.** The
-servo is on the same board and the same cell as the reader, the SD card, the RTC and the radio, so
-the isolation the paragraph above describes is gone, and `[env:trap]` deliberately accepts the risk
-as the cost of one board doing the whole job. Its own POWER WARNING holds the number: a 4×AA pack fed
+**The servo shares the trap's cell.** It is on the same board and the same cell as the reader, the SD
+card, the RTC and the radio, so the isolation a separate release board gave is gone, and the trap
+deliberately accepts the risk as the cost of one board doing the whole job. Its own POWER WARNING holds the number: a 4×AA pack fed
 straight to a servo sagged from 5.39 V to 3.4 V under load and rebooted the board repeatedly,
 measured on the bench 2026-09-26. **That measurement is not void, it changed target.** The mechanism
 was never "alkaline cells are weak", it was *servo spike → shared rail sags → something resets*, and
@@ -201,11 +175,7 @@ question 1 was answered on the bench 2026-09-27, and the firmware now stops driv
 [wiring](hardware/wiring.md#power-on-the-live-single-board-trap-measured-2026-09-27). Until the boost
 question is settled, give this board's own rail real margin before trusting it unattended.
 
-It is amended in place rather than deleted because the firmware quotes it by name: `[env:trap]`'s
-POWER WARNING and `apps/reader/main.c`'s own header both cite this exact sentence to say it no longer
-holds. A reader who found those two and not this amendment would have to work out for themselves
-which document was lying — and the sentence is the one someone relies on to decide a trap needs no
-bulk capacitor, no separate servo rail and no brownout margin.
+`[env:trap]`'s POWER WARNING in `platformio.ini` carries the same number.
 
 **The cell.** A single 8870129 LiPo pouch, 3.7 V nominal, sold as 10,000 mAh. Treat that rating as
 unproven: the code means 8.8 × 70 × 129 mm, which is 79.4 cm³. 10 Ah at 3.7 V is 37 Wh, or
@@ -252,7 +222,7 @@ carries the decision.
 | 2 | What is the reader's range on the coil, in centimetres? | **Partly answered on the bench, 2026-09-23: the tag has to pass almost entirely through the coil.** That is centimetres, not tens of them, and it turns the feeder's geometry into part of the detection system: the coil has to encircle the exact spot where the bird puts its head, not sit near it. Still to measure properly, with the tag on the real mechanism. |
 | 3 | Is there a location with permanent power for the station? | The station listens continuously and is the one device that should not be on battery. |
 | ~~4~~ | ~~Does a trap fire on any tag in a shared list, or does each trap have its own?~~ | **Answered 2026-09-26: one list, shared by the whole network.** The study decides which animals matter, not the feeder. So `SET_TARGETS` may be broadcast to `0xFFFF` — the node's own `node_id` check admits it (`apps/reader/main.c`), and the station recomputes and re-pushes the shared list to every known trap on a roster edit, so editing "this trap's" targets edits every trap's. R3's per-trap versioning is unaffected: the list is one, only the *confirmation* is per trap. Full rationale: [messages.md open question 2](protocol/messages.md). |
-| ~~5~~ | ~~Can a fired trap be re-armed remotely, or does it always need a person?~~ | **Answered 2026-09-26: remotely, in the single-board `[env:trap]` configuration.** The servo is on the reader board's GPIO26, so `ARM` from the station starts the sweep itself, through the UNGUARDED door (`trap_cycle_on_arm_press()` returns early only for ARMING and ARMED, so FIRED re-arms); it is refused only when `expires_epoch` says the order is stale, and obeyed-but-reported when the clock cannot judge it. The two-board build is unchanged and still answers `FAULT ARM_REQUIRES_PRESENCE`. What is **not** answered is the mechanism half: nothing proves the cord is on it — `wall_reached()` compares the *commanded* angle, so a remote arm can report a confident `armed` for a trap nobody prepared, which is what the limit switch would close. See [messages.md](protocol/messages.md) question 3 and open question 1 above. |
+| ~~5~~ | ~~Can a fired trap be re-armed remotely, or does it always need a person?~~ | **Answered 2026-09-26: remotely.** The servo is on the trap's own board, so `ARM` from the station starts the sweep itself, through the UNGUARDED door (`trap_cycle_on_arm_press()` returns early only for ARMING and ARMED, so FIRED re-arms); it is refused only when `expires_epoch` says the order is stale, and obeyed-but-reported when the clock cannot judge it. (The two-board trap, retired in December 2026, answered `FAULT ARM_REQUIRES_PRESENCE` instead.) What is **not** answered is the mechanism half: nothing proves the cord is on it — `wall_reached()` compares the *commanded* angle, so a remote arm can report a confident `armed` for a trap nobody prepared, which is what the limit switch would close. See [messages.md](protocol/messages.md) question 3 and open question 1 above. |
 | 6 | How fast must a capture alert reach a person, and on what device? | Sets how hard the retry path works and whether the station needs SMS or LTE. |
 | 7 | What does the RFID reader module draw, and what model is it? | **Draw measured 2026-12-05, model still unidentified.** Multimeter in series with the cell (trap 9AB4, PCB v0.1): ~400 mA for the whole trap, reading or not; 70-80 mA with the reader unplugged. The reader is ~320 mA from the cell, about 80 % of the trap. At the cell's realistic 20-24 Wh that is ~13-16 h with the reader, ~70-80 h without. The next board gets a high-side switch on the reader's 5 V (GPIO25, `READER_POWER_GPIO`) so it can be switched off at night or duty-cycled; the model decides whether it also has a low-power mode. |
 | 8 | Which side of the raw-file contract moves — the node's format, the ingest spec, or a converter between them? | R8 gates pulling a Feather out of a feeder, and the two ends disagree in every dimension (§3.7 contract 2). Until this is decided, P2 cannot honestly be signed off and §4.1's parity gate cannot be run at all. A careless answer is the expensive one: it reaches for the firmware and takes the honest empty timestamp with it. |
@@ -267,7 +237,7 @@ carries the decision.
 flowchart LR
     ANT["Antenna coil<br/>on its own cable"]
     RDR["RFID reader module"]
-    subgraph trap["The trap — one ESP32, env:trap"]
+    subgraph trap["The trap — one ESP32, env:trap_pcb"]
         ESP1["ESP32"]
         WING["Adalogger FeatherWing<br/>microSD + PCF8523 RTC"]
         SRV["Servo"]
@@ -277,7 +247,7 @@ flowchart LR
     ANT --- RDR
     RDR -->|"UART 19200 8E1"| ESP1
     ESP1 <-->|"SPI + I²C"| WING
-    ESP1 -->|"PWM, GPIO26"| SRV
+    ESP1 -->|"PWM, GPIO13"| SRV
     ESP1 <-.->|"ESP-NOW: events and commands"| GW
 ```
 
@@ -285,62 +255,34 @@ The FeatherWing is reused rather than replaced: no microcontroller of its own, j
 on SPI and an RTC on I²C, so it is a breakout like any other.
 
 **The trigger never leaves the board.** A target tag drives `trap_cycle_on_fire()` against this
-board's own cycle, synchronously, in the same pass the tag was read, and the PWM leaves GPIO26 a few
-lines later. There is no `FIRE` frame in this build and no `FIRED` to wait for, so there is no
-trigger packet to lose and none to go looking for on the bench.
+board's own cycle, synchronously, in the same pass the tag was read, and the PWM leaves the servo pin
+(GPIO13 on the PCB, `[env:trap_pcb]`; GPIO26 on the DevKit prototype, `[env:trap]`) a few lines
+later. There is no trigger frame and no confirmation to wait for, so there is no trigger packet to
+lose and none to go looking for on the bench.
 
 <!-- Anchor kept: wiring.md's deep link cites this section for why the two devices share no wire. -->
 <a id="31-a-feeder-two-devices"></a>
 
-#### Alternative configuration, still building, not the live build: two devices
+#### Retired: the two-board trap
 
-**Amended 2026-09-27.** The servo signal was physically rewired off device 2's own PWM pin onto the
-reader's GPIO26, so the diagram below is not what gets flashed. `[env:release]` and the ESP-NOW
-trigger link still build and still behave exactly as described — only Wi-Fi was removed from this
-firmware, not this. Sections 3.2, 3.5 and 3.6 below still lead with this split rather than the live
-board, each with its own dated amendment where the two differ, so a reader who lands mid-document is
-reading the alternative first there too.
+Until December 2026 the firmware also built a trap split in two: device 1, a reader with the antenna,
+the SD card and the decision, and device 2, a release board with the servo, paired by MAC and linked
+by a one-hop ESP-NOW trigger (`FIRE`, `FIRED`, `RELEASE_STATE`, ...). The servo was rewired onto the
+reader on 2026-09-27 and every trap since is one board; the release app, its environments and the
+trigger messages were removed from `feeder-node-firmware` in December 2026 (rc12), and the message
+numbers stay unused ([messages.md](protocol/messages.md)).
 
-```mermaid
-flowchart LR
-    ANT["Antenna coil<br/>on its own cable"]
-    RDR["RFID reader module"]
-    subgraph d1["Device 1 — reader"]
-        ESP1["ESP32"]
-        WING["Adalogger FeatherWing<br/>microSD + PCF8523 RTC"]
-    end
-    subgraph d2["Device 2 — release"]
-        ESP2["ESP32"]
-        SRV["Servo"]
-    end
-    GW["Field station"]
-
-    ANT --- RDR
-    RDR -->|"UART 19200 8E1"| ESP1
-    ESP1 <-->|"SPI + I²C"| WING
-    ESP1 ==>|"ESP-NOW: FIRE<br/>paired, acked"| ESP2
-    ESP2 -->|"PWM"| SRV
-    ESP1 <-.->|"ESP-NOW: events and commands"| GW
-```
-
-**One reader commands exactly one release — the one at its own feeder.** They are paired by MAC
-address and each frame is link-layer acknowledged, but the link is neither encrypted nor
-authenticated: `info.encrypt = false` in `components/trigger_link`, and no key is ever set anywhere
-in the firmware. A MAC is not a credential and a source MAC is trivially forged, so anything within
-ESP-NOW range could forge a `FIRE` and spring a trap. That was decided deliberately and the
-consequence was written down with it — see [messages.md](protocol/messages.md)'s answered open
-question 1.
-
-This document said the opposite until 2026-09-27, in four separate places, and that is worth
-recording rather than quietly fixing. A stated security guarantee is the one kind of stale claim a
-reader cannot detect: it reads as a reason to stop thinking, and it invites someone either to
-"restore" encryption that was consciously rejected or to tell the client the actuator command is
-protected when it is not.
-
-The split existed for a reason that has not stopped being true: the release is a separate device, so
-a firing servo cannot sag anything the reader depends on. The single board deliberately accepts that
+The split existed for a reason that has not stopped being true: with the servo on a separate board, a
+firing servo cannot sag anything the reader depends on. The single board deliberately accepts that
 risk — `[env:trap]` measured it, 5.39 V down to 3.4 V on the retired 4×AA pack — as the cost of one
 board doing the whole job. Section 2.2 carries the amendment.
+
+The radio link is neither encrypted nor authenticated: `info.encrypt = false` in
+`components/trigger_link`, and no key is ever set anywhere in the firmware. A MAC is not a credential
+and a source MAC is trivially forged, so anything within ESP-NOW range could forge a station downlink
+(an `ARM`, a `CLOSE_NOW`) as if it came from the gateway. That was decided deliberately and the
+consequence was written down with it — see [messages.md](protocol/messages.md)'s answered open
+question 1.
 
 At the network level:
 
@@ -380,7 +322,7 @@ boots, logs that it is up, and silently hears nothing. Feeders without a trap ke
 loggers and are not part of this project: every requirement R1-R6 is about traps, and rebuilding
 loggers that already work buys nothing.
 
-**The gateway is a third board, and it is not at a feeder.** It sits at the station with a USB cable
+**The gateway is the other board, and it is not at a feeder.** It sits at the station with a USB cable
 into it and bridges the station link in both directions: ESP-NOW on the field side, USB serial on the
 station side, which the station reads as `--transport serial` without knowing a gateway exists. It is
 one per site, not one per trap — `components/gateway_route` maps up to ten traps onto that one USB
@@ -393,53 +335,21 @@ of what the missing piece was.
 
 | Component | Owns | Does not own |
 |-----------|------|--------------|
-| Device 1, reader | Reading tags, timestamping, the SD record, the target list, the armed state, the decision to fire, both radio links | The servo. It asks; it does not move anything. |
-| Device 2, release | Moving the servo when its paired reader says so, and reporting its own health | Any decision. It has no tag list, no clock and no opinion. |
-| Device 3, gateway | Bridging the station link: ESP-NOW frames to USB serial and back, COBS only on the USB hop | Any interpretation of what it carries. It reads only `node_id`, to route a downlink, and originates one message of its own (`GATEWAY_PRESENT`) |
-| Field station | The station end of the station link, operator UI, alert delivery, event storage, config distribution | Scientific analysis, and firing traps |
+| The trap (one ESP32, `[env:trap_pcb]`) | Reading tags, timestamping, the SD record, the list of interest, capture mode (pause), the arm/fire cycle and the servo, the decision to fire, the link to the station (directly to the gateway or through one relay) | Anything the station decides: which tags are of interest, when to pause, the clock |
+| Gateway | Bridging the station link: ESP-NOW frames to USB serial and back, COBS only on the USB hop | Any interpretation of what it carries. It reads only `node_id`, to route a downlink, and originates one message of its own (`GATEWAY_PRESENT`) |
+| Field station | The station end of the station link, operator UI, alert delivery, event storage, config distribution, firmware updates over USB | Scientific analysis, and firing traps |
 | Analysis app | Visits, presence, returns, exports, quality reporting | Anything real-time or device-facing |
 
-**Amended 2026-09-27 — the live configuration is one board, and this table describes the
-alternative.** The trap built as `[env:trap]` (`-DREADER_LOCAL_SERVO`) is a single ESP32: the same
-board reads tags, timestamps, writes the SD record, holds the target list, runs the arm/fire cycle
-(`components/trap_cycle` through `components/local_trap`) and drives the servo itself on GPIO26. For
-that build, every "Owns" cell above belongs to the one board, and the reader's "Does not own" cell —
-"The servo. It asks; it does not move anything" — is false: it moves it directly.
-
-The two-board split still builds (`[env:reader_gateway]` plus `[env:release]`), but its ownership is
-the **reverse** of the rows above, which is worse than merely stale. The release board holds the
-arm/fire cycle and therefore the armed state: a person places the cord and presses the button on that
-board, and only that board can know its own servo is holding against its stop. The reader mirrors the
-state the release reports. The reader still decides which tag is a target and when to send `FIRE`,
-and the release still has no tag list and no clock. Both halves of that are stated in the two files'
-own header comments (`apps/reader/main.c`, `apps/release/main.c`).
-
-Getting this wrong costs a wrong edit or a wrong review: this is the table someone consults to decide
-which component may touch PWM, and the rows above say the reader must not — while the live build's
-reader is the only thing driving the servo.
-
-Keeping the decision in device 1 is what makes device 2 cheap: no reader, no card, no RTC, no LoRa,
-and firmware small enough to be obviously correct.
+Until December 2026 this table led with a two-board trap (device 1, reader; device 2, release); see
+section 3.1, "Retired: the two-board trap".
 
 ### 3.3 Design rulings
 
-1. **The trigger crosses exactly one dedicated link, never the mesh and never the station.** The
-   servo lives in a second device, so a radio hop in the trigger path is unavoidable — but it is one
-   hop, between two devices metres apart, over ESP-NOW: milliseconds, paired by MAC, acknowledged and
-   retried immediately. Routing a trigger through relays or through the station would add hundreds of
-   milliseconds and a chance to lose the packet exactly while the animal is in position. The decision
-   itself never leaves device 1: no station, no operator and no network is consulted to fire, and an
-   armed trap stays armed through a reboot and through a dead uplink.
-
-   **Amended 2026-09-27 — the hop is gone, not merely fast.** The servo moved onto the reader's own
-   GPIO26, so in the live `[env:trap]` build the trigger path is a synchronous in-process call,
-   `trap_cycle_on_fire()` against the local cycle, in the same pass the tag was read: no hop, no ack,
-   nothing that can time out, and no `pending_capture` to hold a fire in flight. The one-hop
-   reasoning above is not wrong, it is now about the two-board alternative, which still builds as
-   `[env:reader_gateway]` plus `[env:release]` — the ESP-NOW trigger link was never deleted, only
-   Wi-Fi was. Left unamended, this ruling reads as a live constraint: it keeps an engineer defending
-   and tuning a latency budget, a millisecond retry loop and a capture-timeout machinery that the
-   flashed build does not contain.
+1. **The trigger never leaves the trap.** A target tag fires the trap's own cycle synchronously, in
+   the same pass the tag was read: no hop, no ack, nothing that can time out. The decision itself
+   never leaves the trap: no station, no operator and no network is consulted to fire, and an armed
+   trap stays armed through a reboot and through a dead uplink. (When the servo was on a separate
+   release board this ruling was "exactly one dedicated hop, never the mesh"; see section 3.1.)
 2. **The radio carries events, never raw readings.** A feeding animal produces dozens of reads per
    visit; the node collapses them into one visit event. The raw record stays on the SD card, which
    remains the source of truth. Section 2.3 is why.
@@ -501,9 +411,7 @@ A capture never waits for a turn. It is the one message with a live animal behin
 
 ### 3.5 What happens on a capture
 
-**Amended 2026-09-27 — the live trap is one board.** `[env:trap]`, `-DREADER_LOCAL_SERVO`, servo on
-GPIO26. The live sequence is first; the two-board sequence keeps its place below it, labelled,
-because it still builds.
+The trap is one board (`[env:trap_pcb]`).
 
 ```mermaid
 sequenceDiagram
@@ -518,7 +426,7 @@ sequenceDiagram
     T->>T: validate CRC, extract the tag
     T->>T: timestamp it
     T->>T: match against the target list, check armed
-    T->>T: fire the local cycle — the servo moves on GPIO26
+    T->>T: fire the local cycle — the servo moves
     T->>S: CAPTURED (ack required)
     S-->>T: ACK
     S->>P: alert — which trap, which tag, when
@@ -526,100 +434,48 @@ sequenceDiagram
     Note over T,S: no ack from the station? retry with backoff,<br/>and keep reporting state = fired in every heartbeat
 ```
 
-There is no `FIRE` here, no `FIRED`, and no confirmation timeout. `CAPTURED` is emitted straight off
-the local cycle's own ARMED → FIRED transition, in the same pass as the read, so nothing is awaited
-and nothing can expire. That matters for whoever debugs a missing or a spurious `CAPTURED`: there is
-no release confirmation to wait for and none to go looking for, because this build does not contain
-one.
+There is no trigger frame and no confirmation timeout. `CAPTURED` is emitted straight off the local
+cycle's own ARMED → FIRED transition, in the same pass as the read, so nothing is awaited and nothing
+can expire.
 
 **The SD write comes after the fire decision, and that reverses what this section used to claim.** It
 read "writing the reading comes before the match on purpose"; `sd_record_append()` is called strictly
 after the fire decision has already run for that same read, deliberately, so the record is never
-bought at the price of delaying a release while an animal is in position. That is true in **both**
-builds — the two-board sequence below was drawn the wrong way round too. The rationale that survives
+bought at the price of delaying a release while an animal is in position. The rationale that survives
 is the one that was actually load-bearing: **every read the module reports gets a line** — target or
 not, armed or not — which is what makes the card the source of truth. Its position in the order never
 was.
 
-#### The same capture in the two-board build (`[env:reader_gateway]` plus `[env:release]`)
+### 3.6 State, and where it lives
 
-```mermaid
-sequenceDiagram
-    participant A as Tagged animal
-    participant R as RFID reader
-    participant D1 as Device 1 — reader
-    participant D2 as Device 2 — release
-    participant S as Field station
-    participant P as Operator
-
-    A->>R: PIT tag
-    R->>D1: frame on TXD
-    D1->>D1: validate CRC, extract the tag
-    D1->>D1: match against the target list, check armed
-    D1->>D2: FIRE (ESP-NOW, acked)
-    D1->>D1: append the reading to the SD card
-    D2->>D2: move the servo
-    D2-->>D1: FIRED
-    D1->>S: CAPTURED (ack required)
-    S-->>D1: ACK
-    S->>P: alert — which trap, which tag, when
-    Note over D1,D2: no ack in milliseconds? retry at once.<br/>The animal is still there.
-    Note over D1,S: no ack from the station? retry with backoff,<br/>and keep reporting state = fired in every heartbeat
-```
-
-Only this build gates `CAPTURED` on the release's `FIRED` confirmation, through
-`components/pending_capture`: the reader sends `FIRE` and reports a capture when — or if — the
-release actually confirms it, never on send alone. The two retry loops are deliberately different —
-the trigger link retries in milliseconds because an animal is in position, the uplink retries for as
-long as it takes because an animal is in the trap. That argument is why the split was chosen and it
-stays here with the diagram it belongs to.
-
-### 3.6 State, and which device holds it
-
-The trap's state lives in **device 1**, because that is where the decision lives. Device 2 keeps only
-what it needs to move an arm.
-
-**Amended 2026-09-27:** in the live single-board build there is no device 2, and the state lives in
-that one board's own `trap_cycle`. In the two-board build the state lives in **device 2**, which owns
-the cycle, and device 1 mirrors what the release reports — the opposite of the sentence above. The
-transitions themselves are the cycle's transitions either way, which is why the diagram still stands.
+The trap's state lives in the trap: its own `trap_cycle`, mirrored into what it reports to the
+station (`components/local_trap`). The station never imposes a state; it sends the operator's
+decisions (`ARM`, `DISARM`, `SET_CAPTURE`, `CLOSE_NOW`) and shows what the trap reports back.
 
 ```mermaid
 stateDiagram-v2
-    state "Device 1 — the trap's state" as D1 {
+    state "The trap" as T {
         [*] --> Idle
-        Idle --> Armed: arm button at the trap on device 2, mirrored here
-        Armed --> Idle: DISARM
-        Armed --> Fired: target tag read, FIRE acked
-        Fired --> Idle: serviced on site
-        Idle --> Fault: reader silent · SD write failed · clock unset · release unreachable
-        Armed --> Fault: reader silent · release unreachable
+        Idle --> Arming: ARM from the station, or on its own after boot or a release
+        Arming --> Armed: the arm reaches its stop
+        Armed --> Fired: target tag read while capturing, or CLOSE_NOW
+        Armed --> Idle: DISARM (released for maintenance)
+        Fired --> Arming: on its own after the delay, or ARM
+        Idle --> Fault: reader silent · SD write failed · clock unset
+        Armed --> Fault: reader silent
         Fault --> Idle: cleared
     }
 ```
 
-**`release unreachable` is a fault, not a detail.** A trap whose release stops answering is not
-armed, whatever it believes: device 1 pings its release on a heartbeat, and a silent release makes
-the trap report `Fault` rather than pretend it can still catch something.
+Capture mode (pause) is orthogonal to this: a paused trap stays armed, keeps reading and reporting,
+and does not fire on its list (`components/capture_mode`, `SET_CAPTURE` in
+[messages.md](protocol/messages.md)).
 
-Device 2's own machine is three states wide: idle, moving, fault (servo stalled or pack too low to
-move it). It reports them to device 1 and does nothing else with them.
-
-**In this two-device configuration the station's `ARM` cannot arm anything.** It is answered with
-`FAULT` / `STATION_FAULT_ARM_REQUIRES_PRESENCE` (`apps/reader/main.c`), because only a person placing
-the cord and pressing the button on device 2 can wind the servo, and device 1 mirrors whatever the
-release reports. The diagram above said `ARM from the station` until 2026-09-27, which is the shape
-of mistake that costs twice: once when somebody flashes `[env:reader14]` plus `[env:release]`,
-presses Arm on the station page, gets a `FAULT` and files it as a bug — and worse when somebody
-designs on top of a remote-arming capability this build deliberately refuses on the grounds that a
-person must be at the trap.
-
-**The live single-board configuration differs on exactly this.** In `[env:trap]`
-(`-DREADER_LOCAL_SERVO`, servo on GPIO26) `ARM` from the station **does** arm: the sweep runs on this
-board, `DISARM` releases locally, and a FIRED trap can be re-armed remotely with nobody at the
-mechanism (open question 5, and `messages.md` question 3). `release unreachable` cannot occur there
-at all, because there is no remote release to be unreachable — so the fault arrows above, and the
-heartbeat ping they rest on, belong to the two-device diagram and not to the live trap.
+`ARM` from the station does arm: the sweep runs on the trap, `DISARM` releases it locally, and a FIRED
+trap can be re-armed remotely with nobody at the mechanism (open question 5, and `messages.md`
+question 3). Until December 2026 this section also described the two-board trap, where the release
+board owned the cycle, the station's `ARM` was refused with `STATION_FAULT_ARM_REQUIRES_PRESENCE`,
+and a silent release was a fault (`release unreachable`); none of that applies to a one-board trap.
 
 ### 3.7 The two contracts
 

@@ -26,25 +26,25 @@ re-deriving what two dead servos and three false diagnoses had already paid for.
 Boards assumed: **ESP32 DevKit v1 (WROOM-32)** on every board here. On a WROVER module GPIO16 and
 GPIO17 are wired to PSRAM and cannot be used; pick other pins there.
 
-**The live trap is ONE ESP32.** `[env:trap]` builds `apps/reader/main.c` with `-DAPP_READER
--DREADER_LOCAL_SERVO`, and that single board carries the RFID module, the Adalogger (microSD + RTC)
-and the servo on GPIO26. Device 1 below is that board: read its pinout as the whole trap.
+**The trap is ONE ESP32.** It carries the RFID module, the Adalogger (microSD + RTC) and the servo.
+The field runs it on the "CICG Feeder Trap v0.1" PCB, `[env:trap_pcb]`, whose pins come from
+`hardware/pcb-nodo/gen_sch.py` and are passed by `platformio.ini` (RFID RX 27, reader LED 14, servo
+13, SD 21/17/18/19, RTC 23/22). **This file documents the DevKit prototype**, `[env:trap]`, on
+jumpers: the board the bench brought up and measured, and the pinout below is that board's.
 
-The two-device split — a reader that decides, a separate release board that moves the servo, and an
-ESP-NOW trigger link between them — is **an alternative, not the live configuration.** It still
-builds (`[env:reader]` + `[env:release]`), and the reason it exists is worth keeping: only in that
-configuration do the two devices **share no wire at all** — not power, not signal, not even a
-ground. See [the design document](../design.md#31-a-feeder-two-devices) for why. On the live single
-board that isolation is gone by construction, and reading it as a guarantee that a servo spike
-cannot reach the reader is exactly the mistake the power section below exists to prevent.
+Until December 2026 the firmware also built a two-device split — a reader that decided, a separate
+release board that moved the servo, and an ESP-NOW trigger link between them. That board is retired
+(firmware rc12), and with it the one property only it had: the two devices **shared no wire at all**
+— not power, not signal, not even a ground. See [the design document](../design.md#31-a-feeder-two-devices)
+for why it existed. On the one-board trap that isolation is gone by construction, and the power
+section below exists to keep anyone from assuming a servo spike cannot reach the reader.
 
 ---
 
-## Device 1 — reader
+## The trap — DevKit prototype
 
-Sits at the drinking port. Reads tags, keeps the scientific record, decides, and talks to both the
-release and the station. Built as `[env:trap]` it is also the trap itself: it drives the servo
-directly and there is no release board and no trigger link in that build.
+Sits at the drinking port. Reads tags, keeps the scientific record, decides, drives the servo
+directly and talks to the station.
 
 ### What it is made of
 
@@ -117,15 +117,13 @@ from the frame instead of assuming seven.
 | LoRa CS / RST / DIO0 | *reserved:* 17 / 16 / 13 | Not wired in the prototype; kept free for P5 |
 | Cell voltage | **GPIO34** | ADC1 through a divider — **ADC2 is unusable while Wi-Fi is on** |
 | Servo signal | **GPIO26** | `[env:trap]` only: `SERVO_GPIO` in `apps/reader/main.c`, under `READER_LOCAL_SERVO`. On the live single board the servo hangs off this board's own rail and ground — see the power section below. The arm's measured travel, and why this pin can command an angle but never read one back, are in "The arm: measured geometry" below |
-| Status LED | **GPIO2** | The devkit's onboard LED, driven as an output by `apps/reader/main.c` (`status_led_gpio_init()`, written every loop pass). **Taken, not free** — including on the single-board trap, since `[env:trap]` builds this same app. Overridable with `-DSTATUS_LED_GPIO`. Same pin as Device 2's status LED below; distinct boards, so not a collision |
+| Status LED | **GPIO2** | The devkit's onboard LED, driven as an output by `apps/reader/main.c` (`status_led_gpio_init()`, written every loop pass). **Taken, not free** — including on the single-board trap, since `[env:trap]` builds this same app. Overridable with `-DSTATUS_LED_GPIO` |
 
 ### The wire is on GPIO14
 
 This table said **GPIO27** for five days while every build that was actually flashed compiled for
-GPIO14. `-DREADER_RX_GPIO=14` is set by the live `[env:trap]` and by every other flashed environment
-in `feeder-node-firmware/platformio.ini`; GPIO27 survives only as the compiled-in default in
-`apps/reader/main.c`, which the unflagged `[env:reader]` falls through to. A board genuinely wired to
-27 is served by `-DREADER_RX_GPIO=27`.
+GPIO14. `-DREADER_RX_GPIO=14` is set by the DevKit `[env:trap]`; GPIO27 is the compiled-in default in
+`apps/reader/main.c`, which `[env:trap_pcb]` uses: on the PCB the module's TXD is wired to 27.
 
 What that cost is worth naming, because it is the reason this row is not left to the reader to
 reconcile. Wire the module's TXD from the old row, flash `[env:trap]`, and the UART listens on a pin
@@ -165,10 +163,10 @@ the assumed-state defect the rest of this document keeps paying for.
 
 ### Power
 
-This section is Device 1's own rails: what the reader needs and what to buy. It is **not** the
-measured topology of the live single-board trap, and it is not where the boost-sharing question is
-answered — the servo is absent from the diagram below because in the two-board split it is not on
-this board at all. For the live board, including the measurement that puts the servo on a 5 V rail
+This section is the reader's own rails: what the reader needs and what to buy. It is **not** the
+measured topology of the trap with its servo, and it is not where the boost-sharing question is
+answered — the servo is absent from the diagram below, which was drawn when it lived on a separate
+release board. For the live board, including the measurement that puts the servo on a 5 V rail
 and the still-open question of whose boost that is, see
 [Power on the live single-board trap](#power-on-the-live-single-board-trap-measured-2026-09-27)
 below. One pointer elsewhere in the doc set (`design.md`'s Rails paragraph) aims `#power` at this
@@ -220,59 +218,24 @@ today, so the reader draws **under 0.4 A**.
 
 ---
 
-## Device 2 — release (the alternative, not the live trap)
+## Retired: the release board
 
-Sits on the trap mechanism. Waits for its paired reader and moves the servo. Nothing else.
-
-**This board is not in the live configuration.** It is built by `[env:release]` (and
-`[env:release_selftest]`), both of which still compile, and the rationale behind it still holds — a
-firing servo on its own board cannot sag anything the reader depends on, which is the argument
-`platformio.ini` cites when `[env:trap]` deliberately gives it up. But `[env:trap]` does not build
-this app, and neither this board nor the ESP-NOW trigger link is part of the live trap. The pins
-below are correct **for this board**, and carrying one of them onto the single-board trap without
-checking it against Device 1's pinout first is how GPIO33 below became a hazard.
-
-### Pinout
-
-| Signal | ESP32 | Note |
-|---|---|---|
-| Servo signal | **GPIO26** | `SERVO_GPIO` in `apps/release/main.c` for this two-board split, and the same pin in `apps/reader/main.c` under `READER_LOCAL_SERVO` (`[env:trap]`), which is the live single-board trap. Not in `src/main.c` — that is only the entry-point dispatcher |
-| Arm button | **GPIO33** | Retired two-board configuration only (`[env:release]`). Internal pull-up, wired to GND. The person places the cord and presses it; the servo winds to its stop and holds |
-| ~~Trigger button~~ | ~~GPIO32~~ | Gone. A target tag read by the reader fires the trap now — there is nothing left for a person to press at fire time |
-| Cell voltage | GPIO34 | ADC1 through a divider, so it can report it cannot fire. The divider goes on the **cell**, ahead of any boost — after a boost it reads a flat 5 V. **Not wired yet** — see `docs/pending.md` |
-| Limit switch | — | Not wired, on either board. `wall_reached()` in `components/trap_cycle` is the one function it lands in; until then the firmware knows the sweep it commanded finished, not that the arm met the wall — and it cannot learn that from the servo, whose position loop closes inside its own case. See "The servo cannot tell the firmware where the arm is" below |
-| Status LED | GPIO2 | Onboard on most devkits |
-| Radio | — | ESP-NOW uses the ESP32's built-in 2.4 GHz radio; no module, no pins |
-
-No reader, no SD, no RTC, no LoRa. That is the point: the decision lives in device 1, so this
-firmware stays small enough to be obviously correct.
-
-**On the live single-board trap, GPIO33 must not carry a button.** There it is the microSD chip
-select — `SD_CS_GPIO` in `apps/reader/main.c`, handed to `slot_config.gpio_cs` — which is the same
-assignment this document already makes in Device 1's own pinout above. The firmware states the
-premise the two assignments relied on: "SD_CS_GPIO here, ARM_BUTTON_GPIO there — two ESP32s that
-share no wire at all". One board removes that premise, and the row above stood unqualified through
-it. A button pressed on GPIO33, or a marginal jumper on it, pulls the chip select low or leaves it
-floating mid-transaction and corrupts or kills the SD record — the scientific record R8 exists to
-protect. The button is also dead there: nothing in the single-board build reads an arm button.
-Arming is a station command (`STATION_MSG_ARM` / `STATION_MSG_DISARM`, handled in
-`apps/reader/main.c`), not a press at the feeder.
-
-If a physical arm button is still wanted on the one-board trap, a free pin has to be chosen and
-named first, and this document does not name one yet. The firmware's own list of that board's taken
-pins — 21/22 RTC, 18/19/23/33 SD, 14-or-27 reader RX, 25 reader power, 4 reader LED, 2 status LED —
-ends by calling GPIO26 free, and GPIO26 is the servo in this build. That comment's "free" no longer
-holds, and nothing in the tree establishes a replacement, so nothing is written here as one.
+Until December 2026 a second ESP32, the release board, sat on the mechanism with the servo on GPIO26
+and an arm button on GPIO33, and fired when its paired reader told it to over ESP-NOW. Its firmware
+(`apps/release`, `[env:release]`, `[env:release_selftest]`) was removed in rc12. One thing from it
+still matters on the trap: **GPIO33 must not carry a button.** On the trap it is the microSD chip
+select (`SD_CS_GPIO` in `apps/reader/main.c`); a button or a marginal jumper there corrupts or kills
+the SD record. Arming is a station command (`STATION_MSG_ARM` / `STATION_MSG_DISARM`), not a press at
+the feeder. If a physical arm button is ever wanted, a free pin has to be chosen and named first, and
+this document does not name one: the reader's own list of taken pins is 21/22 RTC, 18/19/23/33 SD,
+14-or-27 reader RX, 25 reader power, 4 reader LED, 2 status LED, and 26 the servo.
 
 ---
 
 ## Power on the live single-board trap (measured 2026-09-27)
 
-This section was written under "Device 2 — release" and does not belong there. What it describes is
-the live single board: one cell feeding the ESP32, the RFID reader and the servo. It is kept here,
-promoted out of the alternative, because it is the only measured power topology in this file — and
-because filing it under a retired configuration is how it came to sit ten lines away from a pinout
-row naming a supply it had just declared dead.
+What this describes is the one-board trap: one cell feeding the ESP32, the RFID reader and the servo.
+It is the only measured power topology in this file.
 
 **The 4×AA pack was retired 2026-09-27.** The node now runs from the single 1S LiPo cell
 [design.md](../design.md#22-power) already specified, and the servo moved onto the same cell — which
@@ -382,11 +345,8 @@ altogether.
 *servo's* own mechanical end, not any mechanism's arm position. On this arm that is three and a half
 times the real travel, so every arming sweep ended pushing at a stop it could never reach, and two
 servos died before anybody measured the range. The measurement that replaced it was made by jogging
-one degree at a time from rest with the servo watched, never by commanding a guess. Note which builds
-still carry the 0: `[env:release]` and `[env:release_selftest]` do not pass the flag, so flashing
-either onto a board wired to a real arm reintroduces exactly that stall — and the self-test one
-sweeps three times at boot, which is the environment documented as the way to *prove* a servo.
-Pass that mechanism's own measured value.
+one degree at a time from rest with the servo watched, never by commanding a guess. On the PCB the angles come from calibration and are kept in NVS
+(`[env:calibrate]`, or from the station), never from a build flag.
 
 **The numbers live in `platformio.ini` and this table reports them.** If the two disagree the code
 wins and this table is wrong, the same rule as the pinouts above. Do not flash a spare board from a
@@ -407,10 +367,9 @@ current, silently. The two dead servos are the evidence that the feedback never 
 firmware was satisfied the whole time.
 
 **The fix is a limit switch on one GPIO**, and the code is already shaped for it — `wall_reached()`
-is the single seam it lands in, taking a caller-resolved boolean the way `button_debounce.h` already
-does for its own GPIO reads. It is wired on neither board today. Device 2's pinout carries the row;
-on the single-board trap a free pin has to be chosen and named first, the same unfinished problem as
-the arm button above, and this document does not name one.
+is the single seam it lands in, taking a caller-resolved boolean. It is not wired today: a free pin has to
+be chosen and named first, the same unfinished problem as the arm button above, and this document does
+not name one.
 
 **Stall-current sensing and timing heuristics are the wrong next step**, and they are what a sentence
 like "the arm position has not been measured" invites: a week of instrumentation inferring a
@@ -456,10 +415,8 @@ trap  --ESP-NOW-->  gateway  --USB serial-->  the station
 
 ## Rules that have already cost time here
 
-1. **Common ground inside each device** — and, in the two-board alternative, no ground between them,
-   because nothing but radio crosses. On the live single board there is no "between" to protect: the
-   servo shares the reader's ground and its rail, which is precisely why the power section above is
-   the one that matters.
+1. **Common ground on the board.** The servo shares the reader's ground and its rail, which is
+   precisely why the power section above is the one that matters.
 2. **No 5 V on a GPIO.** ESP32 pins are not 5 V tolerant; the datasheet's absolute maximum is 3.6 V.
    Before wiring the reader's TXD, power the module and measure its idle level (a serial line idles
    high). At 5 V, divide it: 1.8 kΩ in series and 3.3 kΩ to ground gives 3.23 V.
@@ -488,7 +445,7 @@ stall-level current the whole time and heats up. A 4×AA pack would not survive 
 symbol and the file were wrong: `TRAP_ARMED` names nothing in this firmware and `src/main.c` is a
 27-line entry-point dispatcher — the real name is `TRAP_CYCLE_ARMED`, in `components/trap_cycle`, and
 the brownout it describes was measured 2026-09-26 on the 4×AA pack of the day (since retired, see the
-power section above), where the release board browned out and rebooted at the end of the arming
+power section above), where the board driving the servo browned out and rebooted at the end of the arming
 sweep, the measurement `components/trap_cycle/trap_cycle.h` still cites. The remedy it asked for was a
 latch, a detent or an over-centre linkage, so that the servo moves, the firmware stops driving the
 PWM, and the arm goes limp until it is asked to release. That is what the mechanism turned out to do.
