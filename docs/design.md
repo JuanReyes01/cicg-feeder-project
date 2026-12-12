@@ -18,8 +18,7 @@ Each feeder is an isolated logger. It runs the WinterLab-Berlin
 Adafruit Feather M0 carrying an **Adalogger FeatherWing** (microSD + PCF8523 RTC) and an Ultimate
 GPS: it reads an external RFID reader module over UART (19200 8E1, Modbus RTU), timestamps readings
 with GPS time and writes them to the SD card, which somebody walks out to collect. The analysis
-pipeline that consumes those CSVs is `feeder-analysis`, proven against the legacy pipeline by a
-parity gate.
+pipeline that consumes those CSVs is `feeder-rfid-legacy`'s (rewritten in December 2026).
 
 Traps are separate boxes. A trap is an ESP32 with a servo and two buttons: a person arms it by hand
 and fires it by hand, standing at the feeder.
@@ -111,8 +110,8 @@ contract 2 has the detail and open question 8 has the part nobody has decided.
   and goes further: nodes stay awake permanently. Radio latency stops being a design problem in both
   directions.
 - **R8** means the CSV format is a contract, not an implementation detail: line shapes, file naming
-  and folder layout all have to agree with `feeder-analysis`'s ingest spec, and the parity gate is
-  the acceptance test. **They do not agree today.** This bullet said they "all come from" that spec,
+  and folder layout all have to agree with what the analysis pipeline (`feeder-rfid-legacy`) parses.
+  **They do not agree today.** This bullet said they "all come from" that spec,
   in the present tense, which was the most load-bearing of the false claims: it is the sentence
   somebody would quote to sign P2 off. The divergence is itemised in §3.7 contract 2.
 
@@ -303,7 +302,7 @@ flowchart TB
     end
 
     OP(["Operator"])
-    AN["Analysis app<br/>desktop, off-site"]
+    AN["Analysis<br/>notebooks, off-site"]
 
     T1 -.->|"ESP-NOW: events"| GWB
     T2 -.->|"ESP-NOW: events"| GWB
@@ -338,7 +337,7 @@ of what the missing piece was.
 | The trap (one ESP32, `[env:trap_pcb]`) | Reading tags, timestamping, the SD record, the list of interest, capture mode (pause), the arm/fire cycle and the servo, the decision to fire, the link to the station (directly to the gateway or through one relay) | Anything the station decides: which tags are of interest, when to pause, the clock |
 | Gateway | Bridging the station link: ESP-NOW frames to USB serial and back, COBS only on the USB hop | Any interpretation of what it carries. It reads only `node_id`, to route a downlink, and originates one message of its own (`GATEWAY_PRESENT`) |
 | Field station | The station end of the station link, operator UI, alert delivery, event storage, config distribution, firmware updates over USB | Scientific analysis, and firing traps |
-| Analysis app | Visits, presence, returns, exports, quality reporting | Anything real-time or device-facing |
+| Analysis (`feeder-rfid-legacy`, off-site) | Visits, presence, returns, exports, quality reporting | Anything real-time or device-facing |
 
 Until December 2026 this table led with a two-board trap (device 1, reader; device 2, release); see
 section 3.1, "Retired: the two-board trap".
@@ -479,13 +478,17 @@ and a silent release was a fault (`release unreachable`); none of that applies t
 
 ### 3.7 The two contracts
 
-Four repositories, two contracts. Everything else is internal to one of them.
+Three repositories, two contracts. Everything else is internal to one of them.
 
 1. **[The wire protocol](protocol/messages.md)** — between nodes and the station. The nodes are
    written in C and the station in Python, so the contract lives as a versioned document, not as a
    shared library.
-2. **The raw file format** — between the node and the analysis app. See
-   `feeder-analysis/openspec/changes/rfid-pipeline-refactor/specs/raw-ingest/`.
+2. **The raw file format** — between the node and the analysis pipeline, which today is
+   `feeder-rfid-legacy`'s `data_cleanup/`: it reads the legacy logger's layout.
+
+   **Note, 2026-12-12:** the desktop analysis app that held the written ingest spec quoted below was
+   dropped unfinished. Where this section and §4.1 say "the spec" or "the ingest", read the layout
+   that `feeder-rfid-legacy` parses; the parity gate they mention went with the app.
 
    ~~The node does not invent a format: it writes the CSV layout the analysis app already ingests and
    validates against the legacy pipeline.~~ **Corrected 2026-09-27: it does invent one, on purpose,
@@ -575,8 +578,8 @@ reseat before you read code.
 ### 4.1 How P2 gets validated cheaply
 
 The Feather is not thrown away: it becomes the reference. Run both on the same reader for a few
-days, then diff the two SD cards. The format is documented and `feeder-analysis` already has a
-parity gate, so "our logger agrees with the proven one" is a test that can actually be run, not a
+days, then diff the two SD cards. The legacy format is documented and `feeder-rfid-legacy` already
+parses it, so "our logger agrees with the proven one" is a test that can actually be run, not a
 hope.
 
 **Amended 2026-09-27 — it cannot be run yet, and that is the gate rather than a detail of it.** The

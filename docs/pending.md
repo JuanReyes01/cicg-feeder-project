@@ -268,7 +268,7 @@ still has not been. This is the more dangerous direction of the defect at the bo
 work listed as missing, but work listed as done.
 
 `design.md` §3.7 names exactly two contracts. The first is the wire protocol. The second is the raw
-file format between the node and `feeder-analysis`, and §3.7 said of it, until that sentence was
+file format between the node and the analysis pipeline, and §3.7 said of it, until that sentence was
 struck and answered in place on 2026-09-27: *"The node does not invent a format: it writes the CSV
 layout the analysis app already ingests and validates against the legacy pipeline."* It does invent
 one, deliberately and with a sixty-line argument. Side by side:
@@ -283,8 +283,9 @@ one, deliberately and with a sixty-line argument. Side by side:
 | tag | 14 uppercase hex characters | the one dimension that already agrees — BioMark splits those 14 as 4 + 10 |
 
 (`components/sd_record/sd_record.h:86` and `apps/reader/main.c`'s `SD_RECORD_PATH` for the left
-column; `feeder-analysis/openspec/changes/rfid-pipeline-refactor/specs/raw-ingest/spec.md` for the
-right.)
+column; the raw-ingest spec of the desktop analysis app for the right. That app was dropped
+unfinished on 2026-12-12; the same legacy layout is what `feeder-rfid-legacy`'s `data_cleanup/`
+parses.)
 
 **Neither side is wrong on its own, which is why this is a decision and not a bug.** `sd_record.h`
 argues its format at length and the arguments hold: ISO-8601 sorts lexicographically in the same
@@ -299,16 +300,15 @@ What the claim costs, which is why this sits in this section rather than lower: 
 that gates retiring the Feathers** (*"no Feather comes out of a feeder until this firmware writes
 files the pipeline accepts"*), its "Done when" read *"readings land on the SD card in the ingest
 format"*, R8 states the CSV layout is inherited rather than invented, and §4.1 nominates
-`feeder-analysis`'s parity gate as the acceptance test. Read as written, one of three things happens:
+the analysis app's parity gate as the acceptance test. Read as written, one of three things happens:
 somebody declares P2 done and pulls a Feather; or somebody spends the multi-day parity run diffing
 two SD cards that cannot be compared at all, and reads the result as a firmware bug; or somebody
 "fixes" the firmware to match the spec and destroys the empty-timestamp and `clock_trusted` design on
 the way out, because no document said it was deliberate.
 
-Nothing on the receiving side knows a second producer exists, either.
-`rg -i 'esp32|station|node firmware|sd card|clock_trusted|timestamp_utc'` over `feeder-analysis`'s
-README, its `docs/` and its raw-ingest spec returns zero hits: the app that owns one end of this
-contract has never been told the other end changed hands.
+Nothing on the receiving side knows a second producer exists, either: the pipeline that reads the
+legacy layout, `feeder-rfid-legacy`, parses only the legacy logger's files and has never been told
+the other end of this contract changed hands.
 
 **Fix**: the decision, recorded, before any parity run is scheduled. Three candidates, none free:
 
@@ -344,7 +344,7 @@ written out here because `adapters/store.py`'s `_SPECIMEN_EDITABLE_FIELDS` quote
 until 2026-09-27 this file only referred to it without ever stating it:
 **keep the set small and obvious; do not invent a taxonomy.**
 A station that grows a field per question somebody asks once ends up with an operator form nobody fills
-in honestly, and the study's real taxonomy lives in `feeder-analysis`, not here. Added as
+in honestly, and the study's real taxonomy lives in CICG's own list of marked individuals, not here. Added as
 `SCHEMA_VERSION` 2, migrated in place: a station opened against a database a schema-version-1 station
 already wrote real rows into backfills the roster once from every tag `event` already held, gated on
 the stored version so it never re-scans the log on every later boot.

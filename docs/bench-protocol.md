@@ -143,5 +143,5 @@ Named so nobody mistakes a full pass for a deployable trap.
   convenience, and it is unmeasured at the site.
 - **Anything about autonomy.** No current draw has been measured and there is no
   battery reading, so how long a trap survives unattended is unknown.
-- **That the SD card's format matches what the analysis app ingests.** Asserted as
+- **That the SD card's format matches what the analysis pipeline reads.** Asserted as
   satisfied in several places and known to be false; see `pending.md`.

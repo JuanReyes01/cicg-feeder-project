@@ -1,5 +1,4 @@
 # Each subproject is its own repository.
-/feeder-analysis/
 /feeder-field-station/
 /feeder-node-firmware/
 /feeder-rfid-legacy/
