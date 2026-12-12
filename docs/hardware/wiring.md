@@ -1,5 +1,11 @@
 # Device wiring
 
+**Note, 2026-12-12:** this file is the record of the September bench builds, the DevKit prototype on
+jumpers. The five traps delivered on 2026-12-11 run on the "CICG Feeder Trap v0.1" board; its
+schematic, layout, fabrication package and measured findings are in
+[`hardware/pcb-nodo/`](../../hardware/pcb-nodo/), and its pinout comes from that folder's
+`gen_sch.py`. The status paragraph below is kept as it was written on 2026-09-27.
+
 Status: 2026-09-27. The reader path and the single-board trap have been brought up and measured on
 the bench: the reader's frame format (2026-09-23), the servo's real travel and its supply voltage,
 and the over-centre latch that holds the arm with the servo de-energised (2026-09-27). Not everything
