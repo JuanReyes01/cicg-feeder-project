@@ -1,0 +1,58 @@
+Funda del empalme del servo v10: tubo con cuña cónica (CICG, 2 dic 2026)
+========================================================================
+Misma idea que la v9 (tubo de PETG con una tapa roscada en cada punta), pero el
+alojamiento del prensaestopa es un cono de 7 grados y el prensaestopa también.
+La tapa lo empuja una vuelta (3 mm) cono adentro y el cono lo obliga a encogerse
+0.37 mm por lado en todo su largo: la ranura queda cerrada y el TPU aprieta el cable.
+Por dentro tiene 4 costillas (cable) o 4 labios (cinta) que concentran el apriete.
+Se arma LLENA de grasa dielectrica.
+
+LAS TAPAS NO CAMBIAN: usa las tapas v9 de holgura 0.5 que ya tienes.
+
+QUE IMPRIMIR
+PETG (perfil CR-PETG, proceso 0.30mm 0.6 nozzle):
+- 1_tubo_cuna_PETG: de pie, tal como viene. 5 paredes, relleno 100 %, sin soportes,
+  borde (brim) exterior de 5 mm. Pared exterior 35 mm/s.
+TPU (tu perfil de TPU 95A):
+- 2_prensaestopa_cuna_cable_TPU y 3_prensaestopa_cuna_servo_TPU: de pie, punta chica
+  abajo y cuello arriba, tal como vienen. Relleno 100 %, 3 paredes, sin soportes,
+  borde exterior de 5 mm ("Outer brim only").
+
+ARMADO (con grasa dielectrica de silicona, unos 6 ml por funda; jeringa sin aguja)
+1. Pasa la tapa del cable (agujero de 13) por el cable largo y despues el tubo.
+2. Pasa la tapa del servo (agujero de 9.5) por el conector del servo.
+3. Rellena con grasa el conector hembra y cubre los pines del header. Enchufa.
+4. Abre el prensaestopa del cable por su ranura, untalo de grasa por dentro y por
+   fuera y montalo en el cable, cuello hacia afuera. Metelo en su punta con la costilla
+   del lado (chaveta) en la ranura del cono. Enrosca esa tapa hasta el tope (1 vuelta
+   despues de tocar el TPU; la tapa toca el borde del tubo).
+5. Con la funda parada (punta del servo arriba), llena el tubo de grasa con la jeringa,
+   alrededor de los conectores, sin dejar burbujas.
+6. Unta el prensaestopa del servo, montalo en la cinta, metelo y enrosca hasta el tope.
+   Debe salir grasa por el agujero de la tapa: eso confirma que no quedo aire. Limpia.
+Sin grasa no llegas al tope con la mano (la cuña y la rosca en seco piden el doble).
+
+CAMBIO DEL SERVO EN CAMPO
+Desenrosca la tapa del servo, saca el prensaestopa de la cinta, corre el tubo hacia el
+cable largo y desenchufa. Enchufa el nuevo (con grasa en el conector), repone grasa y
+cierra hasta el tope.
+
+PRUEBA DE ACEPTACION (antes de imprimir las demas)
+1. Arma una funda con una extension de servo de punta abierta en lugar del servo.
+2. Sumergela 30 min a ~15 cm en agua con una cucharada de sal por litro.
+3. Mide con el multimetro entre los pines y de cada pin al agua (un cable metido en el
+   vaso): debe marcar abierto.
+4. Repite con un servo real funcionando bajo el agua.
+
+MEDIDAS
+- Tubo 62.1 mm, cuerpo Ø21, hueco Ø15, rosca Ø25 paso 3 (igual que la v9).
+- Cono de 7 grados: Ø18.03 en la boca, Ø15.3 a 11.1 mm de profundidad, sigue hasta Ø15.
+  Ranura de chaveta 1.8 x 0.6. Pared minima en la boca 1.9 mm.
+- Prensaestopa: cono de Ø18.77 a Ø16.04 en 11.1 mm + cuello de 6.9 (Ø9.2 servo, Ø12.7
+  cable). Total 18 mm. Ranura 0.7. Cable: hueco Ø6.4 con 4 costillas de cresta Ø5.4.
+  Cinta: hueco 4.4 x 1.8 con 4 labios de 3.7 x 1.1.
+- Recorrido de la tapa: 3 mm (una vuelta). Al empezar ya tiene 3.2 vueltas enganchadas.
+- Estimado: presion de contacto ~2-2.5 MPa; empuje necesario ~260 N con grasa
+  (la mano da ~500 N con la rosca engrasada); en seco ~490 N (la mano ~270 N).
+
+Scripts: cuna10.py (modelo), checks10.py (28/28 OK), export_v10.py, render_v10.py; usan tubo9.py.

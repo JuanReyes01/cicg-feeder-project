@@ -1,0 +1,65 @@
+CICG Feeder Trap v0.1 - paquete de fabricacion (layout 3, ruteo a mano, 29 oct 2026)
+
+ESPECIFICACIONES PARA COTIZAR
+- Placa de UNA cara: cobre solo en la capa inferior (B.Cu). Todo en bottom. Sin vias.
+- Tamano: 115.0 x 75.0 mm, rectangular (cabe en la caja de 120 x 80).
+- Material: FR4, 1.6 mm. Cobre 1 oz (35 um). Acabado: HASL o el estandar del taller.
+- Mascara antisoldante: solo en la cara de cobre (inferior). Serigrafia: cara superior (componentes); si no la hacen, se omite.
+- Todos los componentes son de agujero pasante.
+- Taladros (Excellon, mm): PTH 0.75 / 0.80 / 1.00; NPTH 0.80 (1, pin sin uso del lector) y 3.20 (3 agujeros de montaje M3).
+  Si el taller no metaliza agujeros, se aceptan todos sin metalizar.
+
+GEOMETRIA (medida sobre los Gerbers)
+- Pistas: senal 0.8 mm | potencia (+5V, VBAT, +5V_SERVO, +3V3) 1.2 mm | GND 1.0 mm. Solo tramos a 0/45/90 grados.
+- Separacion pista-pista y pista-pad de otra red: minimo 1.0 mm en toda la placa.
+  Unica excepcion: la salida de los pines de los conectores de paso 2.0 mm (J102 lector, J101 bateria): 0.95 mm,
+  limitado por el paso del propio conector (sus pads vecinos estan a 0.70 mm entre si).
+- Plano de tierra: 2.5 mm de toda pista y de todo pad que no sea GND; 1.0 mm al borde; 1.5 mm alrededor de los
+  agujeros de montaje; ancho minimo de cobre del plano 1.5 mm (sin astillas). Sin plano bajo el lector RFID ni en el
+  lado izquierdo (ver abajo).
+- Pads de GND: los que estan en plano abierto (U3 IN-, U4 IN-) van con alivio termico de 4 radios de 1.0 mm y ranura de
+  2.5 mm (el mismo foso que los demas pads). El resto se une al plano por una sola pista de GND de 1.0 mm (un radio),
+  que ademas los saca de las filas de pines donde el plano no entra.
+- Anillo de cobre minimo alrededor de los taladros: 0.25 mm (J101, J102); 0.30-0.50 mm en el resto.
+- Pista mas cercana al borde: 1.95 mm. Pista mas corta: 0.5 mm. Sin esquinas de 90 grados ni agudas (chaflanes a 45).
+- DRC de KiCad: 0 errores, 0 advertencias, 0 conexiones faltantes.
+
+PLANO DE TIERRA: COMO ESTA PARTIDO Y POR QUE
+- Una sola capa: la senal del servo cruza la "cintura" entre el Adalogger (U2) y el regulador del servo (U4) y parte el
+  plano en una mitad superior (DevKit, Adalogger, lector, J105, C1) y una inferior (reguladores, bateria, servo).
+  Las dos mitades se unen por la pista de GND de J103 (puente, 1.0 mm, borde derecho) y ademas por el GND interno de
+  la DevKit (pines 2 y 17). Los retornos grandes (bateria, reguladores, servo) quedan todos en la mitad inferior.
+- Sin plano bajo el lector RFID (zona marcada): es una bobina de 125 kHz y el cobre debajo la desintoniza/le quita
+  alcance. El resto del lado izquierdo queda encerrado por las pistas de +5V/LED/TX y no se puede unir al plano en una
+  capa, asi que tambien va sin relleno (evita islas flotantes).
+
+ARCHIVOS
+gerber/   B_Cu (cobre inferior), B_Mask (mascara inferior), F_Silkscreen (serigrafia superior), Edge_Cuts (contorno),
+          PTH.drl / NPTH.drl (taladros)
+pdf/      cobre-1a1 y cobre-1a1-espejo, mascara-1a1, imprimir-1a1-carta (3 hojas carta a tamano real con barra de 50 mm),
+          ensamble (serigrafia + cobre), esquematico
+*-cobre.png (B.Cu), *-plano-vs-pistas.png (plano en gris, pistas en azul), *-vista.png, *-vista-con-lector.png
+zips:     *-taller.zip = solo B_Cu + B_Mask (lo que usa el taller de fotolito) | *-JLC.zip = todos los gerbers + taladros
+
+MONTAJE
+- Lector RFID (44 x 35 mm) acostado sobre la placa, enchufado en J102 (borde izquierdo), VCC arriba y LED abajo.
+  Bajo la zona "ZONA LECTOR RFID" no va nada alto.
+- J101 (bateria): borde inferior, cable hacia abajo. + a la izquierda, - a la derecha (marcado en serigrafia).
+- J103 (servo): columna derecha, bajo C1. De izquierda a derecha: SIG, +5V, GND.
+- J105 (expansion): arriba a la izquierda. De izquierda a derecha IO32, IO35, IO34, IO39, IO36, GND.
+- C1 (470u) y C2 (100u): el lado marcado (franja) es el negativo y va hacia arriba en los dos.
+- Programacion de la DevKit: su USB queda mirando al regulador U3 (1.6 mm): para programar por cable hay que sacar la
+  DevKit del zocalo (o usar OTA). Si se quiere el USB accesible hay que girar U1 y rehacer el ruteo.
+
+PINOUT FIRMWARE [env:trap] (pines elegidos para rutear en una capa)
+  READER_LED_GPIO=14  READER_RX_GPIO=27 (TX del lector)  SERVO_GPIO=13
+  SD_CS_GPIO=21  SD_SCK_GPIO=17  SD_MOSI_GPIO=18  SD_MISO_GPIO=19  RTC_SDA_GPIO=23  RTC_SCL_GPIO=22
+  J105: IO32, IO35, IO34, IO39, IO36 (34/35/36/39 solo entrada).
+Cambios respecto a la baquela / firmware anterior: LED del lector 27->14, TX del lector 14->27, servo 26->13 (antes 4 en
+el layout 2), orden de J105 invertido.
+
+VERIFICAR ANTES DE FABRICAR
+- Orden de pines de J102 contra el J3 del lector (1 LED, 2 RXD sin uso, 3 TXD, 4 on/off a +5V, 5 GND, 6 VCC).
+- Nivel del TX del lector: si es de 5 V hace falta divisor hacia GPIO27 (la DevKit es de 3.3 V).
+- Polaridad de J101 y de los dos MT3608 (IN+/IN-/OUT+/OUT- marcados en serigrafia).
+- Separacion real de las filas de la DevKit (25.4 mm) y del Feather (20.32 mm) contra las piezas fisicas.

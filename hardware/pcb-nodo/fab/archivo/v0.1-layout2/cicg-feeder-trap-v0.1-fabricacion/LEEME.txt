@@ -1,0 +1,43 @@
+CICG Feeder Trap v0.1 - paquete de fabricacion (layout 2, 29 oct 2026)
+
+ESPECIFICACIONES PARA COTIZAR
+- Placa de UNA cara: cobre solo en la capa inferior (B.Cu). Todo en bottom.
+- Tamano: 115.0 x 75.0 mm, rectangular (cabe en la caja de 120 x 80).
+- Material: FR4, 1.6 mm. Cobre 1 oz (35 um).
+- Mascara antisoldante: solo en la cara de cobre (inferior).
+- Serigrafia: en la cara SIN cobre (superior, lado de componentes). Si el taller no la hace, se omite.
+- Sin vias. Todos los componentes son de agujero pasante.
+- Taladros (Excellon, mm): PTH 0.75 / 0.80 / 1.00 (componentes); NPTH 3.20 (3 agujeros de montaje M3).
+  Si el taller no metaliza agujeros, se aceptan todos sin metalizar.
+- Acabado: HASL o el estandar del taller.
+
+SEPARACIONES (medidas sobre la placa final)
+- Entre pistas, y entre pista y pad de otra red: minimo 1.0 mm en toda la placa.
+  Excepcion: la salida de los pines de los conectores de paso 2.0 mm (J102 lector, J101 bateria),
+  donde la pista pasa a 0.88-0.98 mm del pin vecino (lo impone el paso del conector).
+- Plano de tierra: 2.5 mm de toda pista y de todo pad que no sea GND; 1.5 mm alrededor de los agujeros de montaje;
+  1.0 mm al borde de la placa. Sin relleno dentro de las filas de pines de la DevKit, el Adalogger y el lector.
+- GND va por el plano; solo quedan pistas de GND cortas donde el plano no puede llegar (pines con vecinos a 2.54 mm)
+  y dos enlaces entre pedazos del plano. Total de pista de GND: 140 mm.
+- J102 pin 2 (RXD del lector, sin uso): agujero sin cobre de 0.8 mm.
+- Entre pines de un mismo conector (dado por la pieza): 0.84 mm en headers de 2.54 mm; 0.75 mm en los de 2.0 mm.
+- Pistas: senal 0.8 mm, potencia (VBAT, 5V, GND) 1.0 mm. Pista mas cercana al borde: 1.4 mm.
+
+ARCHIVOS
+gerber/   B_Cu (cobre inferior), B_Mask (mascara inferior), F_Silkscreen (serigrafia superior), Edge_Cuts (contorno),
+          PTH.drl / NPTH.drl (taladros)
+pdf/      cobre-1a1 y cobre-1a1-espejo, mascara-1a1, imprimir-1a1-carta (3 hojas carta a tamano real con barra de 50 mm),
+          ensamble (serigrafia + cobre), esquematico
+*-vista.png, *-vista-con-lector.png, *-cobre.png, *-plano-vs-pistas.png (plano en gris, pistas en azul): vistas rapidas
+
+MONTAJE
+- El lector RFID (44 x 35 mm) va acostado sobre la placa, enchufado en J102 (borde izquierdo), VCC arriba y LED abajo.
+  La zona marcada "ZONA LECTOR RFID" queda debajo de el: no montar nada alto ahi.
+- J101 (bateria): borde inferior, cable hacia abajo. + a la izquierda, - a la derecha (marcado en serigrafia).
+- J103 (servo): columna derecha. De izquierda a derecha: SIG, +5V, GND.
+- J105 (expansion): de izquierda a derecha IO32, IO35, IO34, IO39, IO36, GND.
+
+CAMBIOS DE PINOUT RESPECTO A LA BAQUELA / FIRMWARE ACTUAL
+- LED del lector -> GPIO14 (antes GPIO27). TX del lector -> GPIO27 (antes GPIO14).
+- Senal del servo -> GPIO4 (antes GPIO26).
+- Orden de J105 invertido (ver arriba).

@@ -1,0 +1,41 @@
+CICG Feeder Trap v0.1 - paquete de fabricacion
+Fecha: 27 oct 2026
+
+ESPECIFICACIONES PARA COTIZAR
+- Placa de UNA cara: cobre solo en la capa inferior (B.Cu).
+- Tamano: 113.0 x 75.0 mm, rectangular.
+- Material: FR4, 1.6 mm. Cobre 1 oz (35 um).
+- Mascara antisoldante: solo en la cara de cobre (inferior). Color libre (verde por defecto).
+- Serigrafia: en la cara SIN cobre (superior, lado de componentes), color blanco.
+  Si el proveedor solo imprime serigrafia del lado del cobre, avisar antes de fabricar.
+- Sin vias. Todos los componentes son de agujero pasante.
+- Taladros: ver archivos .drl (PTH = agujeros de componentes, NPTH = 3 agujeros de montaje M3 de 3.2 mm).
+  Si el proveedor no metaliza agujeros en una cara, se aceptan todos sin metalizar.
+- Acabado: HASL o el estandar del proveedor.
+- Cantidad: por definir (minimo 2).
+
+ARCHIVOS
+gerber/
+  cicg-feeder-trap-v0.1-B_Cu.gbr          cobre (cara inferior)
+  cicg-feeder-trap-v0.1-B_Mask.gbr        mascara antisoldante (cara inferior)
+  cicg-feeder-trap-v0.1-F_Silkscreen.gbr  serigrafia (cara superior)
+  cicg-feeder-trap-v0.1-Edge_Cuts.gbr     contorno de la placa
+  cicg-feeder-trap-v0.1-PTH.drl           taladros de componentes (Excellon, mm)
+  cicg-feeder-trap-v0.1-NPTH.drl          taladros de montaje (Excellon, mm)
+pdf/
+  cobre-1a1.pdf / cobre-1a1-espejo.pdf    cobre a escala 1:1 (para transferencia o revision)
+  mascara-1a1.pdf                         aperturas de mascara 1:1
+  placa-1a1-carta.pdf                     placa completa 1:1 en carta, con barra de 50 mm
+  ensamble.pdf                            serigrafia + cobre, para montar componentes
+  esquematico.pdf                         esquematico
+cicg-feeder-trap-v0.1-vista.png           vista rapida de la placa
+
+DATOS DE DISENO
+- Pista minima 0.6 mm (potencia 1.0 mm). Separacion minima 0.3 mm.
+- Holgura de mascara 0.1 mm por pad; puente minimo de mascara 0.2 mm.
+- Plano de GND en la cara de cobre.
+- DRC: 0 errores, 0 pads sin conectar.
+
+MONTAJE
+- El lector RFID (44 x 35 mm) va acostado, paralelo a la placa, enchufado en J102.
+  La zona marcada "ZONA LECTOR RFID" queda debajo del lector: no montar nada alto ahi.
